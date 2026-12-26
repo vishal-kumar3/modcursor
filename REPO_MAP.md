@@ -1,0 +1,46 @@
+# Repo map
+
+Where to look. Design and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `crates/catcursor-core/` | Pure logic: no OS calls, no I/O |
+| `crates/catcursor/` | The `catcursor` binary: CLI, overlay, platform backends |
+| `gnome/43/`, `gnome/45/` | GNOME Shell extensions (legacy imports / ESM for 45+) |
+| `share/` | Desktop entry, icon, bash/zsh/fish hooks |
+| `packaging/build-deb.sh` | Builds `dist/catcursor_<version>_<arch>.deb` and `dist/SHA256SUMS` |
+| `install.sh` | Build from source and install |
+| `tests/e2e/` | Runtime tests of the built `.deb` in Docker |
+| `.github/instructions/` | Rules for editing each area |
+| `.github/skills/` | Step-by-step release and runtime-test procedures |
+
+## Source files
+
+| File | Contents |
+|---|---|
+| `catcursor-core/src/brain.rs` | `CatBrain::tick`, `State`, reactions, shake detection, poses, state tests |
+| `catcursor-core/src/draw.rs` | `render` (one frame), `render_icon`, `CANVAS`, shape drawing |
+| `catcursor-core/src/sound.rs` | `wav_for`: synthesised sounds |
+| `catcursor-core/examples/export_icon.rs` | Regenerates the PNG icon |
+| `catcursor/src/main.rs` | Command dispatch |
+| `catcursor/src/cli.rs` | clap definitions, `parse_scale`, shell hook help |
+| `catcursor/src/overlay.rs` | Main loop: X11 window and GNOME frame push, event draining, `status` |
+| `catcursor/src/ipc.rs` | Local socket server/client, `parse_line` |
+| `catcursor/src/platform/mod.rs` | `Platform` trait and backend selection |
+| `catcursor/src/platform/linux.rs` | X11 (XInput2, XFixes, Shape), GNOME D-Bus client, volume watcher |
+| `catcursor/src/platform/windows.rs` | Stub |
+| `catcursor/src/tray.rs` | StatusNotifierItem menu (ksni) |
+| `catcursor/src/audio.rs` | rodio playback |
+| `catcursor/src/autostart.rs` | XDG autostart entry |
+
+## Common changes
+
+| To change | Edit |
+|---|---|
+| Add a state or reaction | `brain.rs` (`State`, `as_str`, `apply_event`, `pose`), `draw.rs` if it looks new, `ipc.rs` `parse_line` if it has a CLI name |
+| Add a CLI command | `cli.rs`, `main.rs`, `ipc.rs` `parse_line`, tray entry in `tray.rs` if wanted, README |
+| Change the GNOME D-Bus interface | both `extension.js` files and the client in `platform/linux.rs` |
+| Add a runtime library | `Depends` in `packaging/build-deb.sh`, build notes in README |
+| Change shell hooks | `share/shell/catcursor.{bash,zsh,fish}` |

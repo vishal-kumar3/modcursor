@@ -1,0 +1,7 @@
+{
+  "uuid": "catcursor@desk",
+  "name": "Catcursor overlay",
+  "description": "Draws the catcursor pet on GNOME Shell and reports the global pointer.",
+  "shell-version": ["42", "43", "44"],
+  "version": 1
+}

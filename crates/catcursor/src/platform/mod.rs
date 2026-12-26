@@ -1,0 +1,56 @@
+use anyhow::Result;
+use catcursor_core::Buttons;
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(windows)]
+mod windows;
+
+#[derive(Clone, Debug, Default)]
+pub struct PointerSample {
+    pub x: f32,
+    pub y: f32,
+    pub buttons: Buttons,
+    pub scroll: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct SessionInfo {
+    pub backend: String,
+    pub detail: String,
+}
+
+pub trait Platform {
+    fn poll(&mut self) -> Result<PointerSample>;
+    fn set_cursor_hidden(&mut self, hidden: bool) -> Result<()>;
+    fn after_present(&mut self, window_xid: Option<u32>, rgba: &[u8], w: u32, h: u32)
+        -> Result<()>;
+    fn take_volume_changed(&mut self) -> bool;
+    fn info(&self) -> SessionInfo;
+    fn present_png(&mut self, _x: i32, _y: i32, _png: &[u8]) -> Result<()> {
+        Ok(())
+    }
+    /// Take a shell-drawn cat off screen (pause and quit).
+    fn hide_overlay(&mut self) -> Result<()> {
+        Ok(())
+    }
+    fn uses_shell_overlay(&self) -> bool {
+        false
+    }
+}
+
+pub fn open(backend: &str) -> Result<Box<dyn Platform>> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::open(backend)
+    }
+    #[cfg(windows)]
+    {
+        windows::open(backend)
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        let _ = backend;
+        anyhow::bail!("unsupported OS");
+    }
+}

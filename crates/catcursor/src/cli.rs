@@ -1,0 +1,113 @@
+use clap::{Parser, Subcommand};
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "catcursor",
+    version,
+    about = "A desktop cat that follows the pointer"
+)]
+pub struct Cli {
+    #[command(subcommand)]
+    pub command: Option<Command>,
+
+    /// Start with sound muted
+    #[arg(long, global = true)]
+    pub mute: bool,
+
+    /// Cat scale, 0.5 to 3.0
+    #[arg(long, global = true, default_value_t = 1.0, value_parser = parse_scale)]
+    pub scale: f32,
+
+    /// Hide the system pointer so the cat is the cursor
+    #[arg(long, global = true)]
+    pub replace_cursor: bool,
+
+    /// Force a backend: auto, x11, gnome
+    #[arg(long, global = true, default_value = "auto")]
+    pub backend: String,
+
+    /// Start paused
+    #[arg(long, global = true)]
+    pub paused: bool,
+}
+
+impl Cli {
+    pub fn run_opts(&self) -> RunOpts {
+        RunOpts {
+            mute: self.mute,
+            scale: self.scale,
+            replace_cursor: self.replace_cursor,
+            backend: self.backend.clone(),
+            paused: self.paused,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct RunOpts {
+    pub mute: bool,
+    pub scale: f32,
+    pub replace_cursor: bool,
+    pub backend: String,
+    pub paused: bool,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum Command {
+    /// Run the overlay (default)
+    Run,
+    /// Send a named reaction to the running overlay
+    React { event: String },
+    /// Hide the cat until resumed
+    Pause,
+    /// Show a paused cat again
+    Resume,
+    /// Switch between paused and running
+    Toggle,
+    /// Stop the running overlay
+    Quit,
+    /// Print the cat's state, pause, sound and scale
+    Status,
+    /// Turn sound on or off
+    Sound {
+        #[arg(value_parser = ["on", "off", "toggle"])]
+        state: String,
+    },
+    /// Resize the cat (0.5 to 3.0)
+    Scale {
+        #[arg(value_parser = parse_scale)]
+        value: f32,
+    },
+    /// Start the overlay at login: enable or disable
+    Autostart {
+        #[arg(value_parser = ["enable", "disable"])]
+        enable: String,
+    },
+    /// Print shell hook install notes
+    InstallShell,
+}
+
+pub fn parse_scale(value: &str) -> Result<f32, String> {
+    match value.parse::<f32>() {
+        Ok(scale) if (0.5..=3.0).contains(&scale) => Ok(scale),
+        _ => Err(format!(
+            "invalid scale '{value}' (expected a number from 0.5 to 3.0)"
+        )),
+    }
+}
+
+pub fn print_shell_help() -> anyhow::Result<()> {
+    println!(
+        "\
+Opt-in shell hooks live in share/shell/. Source one from your rc file:
+
+  bash:  source /usr/share/catcursor/shell/catcursor.bash
+  zsh:   source /usr/share/catcursor/shell/catcursor.zsh
+  fish:  source /usr/share/catcursor/shell/catcursor.fish
+
+They call `catcursor react command-not-found` in the background.
+Optional nonzero-exit hook: export CATCURSOR_HOOK_EXIT=1
+"
+    );
+    Ok(())
+}
