@@ -39,3 +39,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the layout, the X11 shape-mask presen
 - Copying any assets, names, or code from the original Cat cursor
 - Publishing a website
 - Full native Wayland global-pointer support on GNOME (protocol does not allow it)
+
+## Planning
+
+Feature discussions and approved feature plans live under [planning/](planning/).
+Implementation status is maintained in [planning/STATUS.md](planning/STATUS.md).

@@ -12,7 +12,8 @@ docker build -q -t "$IMAGE" - >/dev/null <<'EOF'
 FROM debian:bookworm-slim
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
     xvfb xauth xdotool x11-utils x11-xserver-utils imagemagick xcompmgr procps python3 \
-    dbus dbus-x11 python3-dbus python3-gi pulseaudio pulseaudio-utils zsh fish desktop-file-utils >/dev/null
+    dbus dbus-x11 python3-dbus python3-gi pulseaudio pulseaudio-utils zsh fish desktop-file-utils \
+    libvulkan1 mesa-vulkan-drivers libegl1 libgl1-mesa-dri >/dev/null
 EOF
 
 trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT
@@ -23,6 +24,8 @@ docker exec "$NAME" sh -c 'apt-get update -qq && apt-get install -y -qq --no-ins
 
 rc=0
 docker exec "$NAME" bash /tmp/e2e-scripts/x11.sh || rc=1
+docker exec -e MODEL=voxel-chicken -e OUT=/tmp/e2e/3d "$NAME" bash /tmp/e2e-scripts/x11.sh || rc=1
+docker exec "$NAME" bash /tmp/e2e-scripts/model_errors.sh || rc=1
 docker exec "$NAME" bash /tmp/e2e-scripts/integrations.sh || rc=1
 rm -rf "$ROOT/dist/e2e"
 docker cp "$NAME:/tmp/e2e" "$ROOT/dist/e2e"

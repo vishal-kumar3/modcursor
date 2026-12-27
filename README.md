@@ -1,6 +1,6 @@
 # catcursor
 
-A native desktop cat that follows the pointer. Original art, animation, and sounds, inspired by the personality of bitan_builds' Cat cursor. This project does not use that project's assets, name, or code.
+A native desktop cat that follows the pointer. The default 2D cat, its animation, and sounds are original, inspired by the personality of bitan_builds' Cat cursor. This project does not use that project's assets, name, or code.
 
 The Rust core is the only brain. X11 and (later) Windows draw with a winit overlay. **GNOME Wayland is first-class**: a GNOME Shell extension draws the cat in the shell chrome and reports `global.get_pointer()`, because normal Wayland clients cannot read the global pointer or stay click-through over every window.
 
@@ -15,6 +15,27 @@ The Rust core is the only brain. X11 and (later) Windows draw with a winit overl
 - Tray icon where StatusNotifier works, plus CLI flags
 - `catcursor react <event>` control socket for shell hooks and other tools
 
+## Optional 3D model (Milestone 1)
+
+The 2D cat remains the default. On Linux, opt in to the bundled voxel chicken with:
+
+```sh
+catcursor --model voxel-chicken
+```
+
+The model renders offscreen through wgpu and uses the existing X11 shape-mask or GNOME PNG
+overlay. A usable Vulkan or GL GPU adapter is required; software rendering such as Mesa
+lavapipe is supported. If model loading or GPU initialization fails, catcursor exits with an
+error instead of silently drawing the 2D cat. Omit `--model` to run the 2D renderer.
+
+The package installs the model in `/usr/share/catcursor/models/voxel-chicken`. Set
+`CATCURSOR_MODELS_DIR` to use a different models directory; when set, only that directory is
+searched. The model uses `Idle`, `Walk` (also for run), and `Flap` (for both-paw reactions).
+Other states use the manifest's `Idle` fallback; spin and roll still rotate the whole model.
+Sleeping, left/right paw swipes, and several expressive poses therefore look like Idle.
+Autostart and the tray icon continue to use the 2D cat. Model selection, importing, and
+customization are not part of this milestone.
+
 ## Debian 12 (bookworm) — one command
 
 Binary `.deb` (needs glibc 2.34 or newer), built by `./packaging/build-deb.sh`:
@@ -25,6 +46,7 @@ sudo apt install ./dist/catcursor_0.1.0_amd64.deb
 ```
 
 Volume reactions need `pactl` (`pulseaudio-utils`), which `apt` installs as a recommended package.
+The package also recommends Vulkan and Mesa/EGL runtime libraries for optional 3D rendering.
 
 If you are building from source on Debian 12:
 
@@ -82,6 +104,7 @@ On GNOME Wayland, enable `catcursor@desk` and log out/in as above.
 catcursor                      # run
 catcursor --mute --scale 1.25
 catcursor --replace-cursor     # hide the system pointer
+catcursor --model voxel-chicken # opt into the bundled 3D model
 catcursor --backend x11        # force X11 overlay
 catcursor --backend gnome      # force GNOME Shell extension path
 
@@ -174,4 +197,14 @@ Build the `.deb` on Debian 12 (or a bookworm chroot) to keep the glibc requireme
 
 ## Credits
 
-Inspired by the *behaviour* of bitan_builds' Cat cursor. All sprites, drawing, and sounds in this repository are original.
+Inspired by the *behaviour* of bitan_builds' Cat cursor. The default 2D sprites, drawing, and
+sounds are original. The repository MIT License does not cover the separately licensed model
+asset:
+
+> "Voxel Chicken" by vinish.dev (https://vinish.dev/free-3d-models/), licensed under
+> [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Catcursor renders the bundled GLB with its own camera and lighting and does not alter the model
+file. See `assets/models/voxel-chicken/LICENSE.txt` and the package README for asset details.
+The model's source-page license grant and export provenance still need owner confirmation before
+publishing a release.

@@ -18,6 +18,10 @@ pub struct Cli {
     #[arg(long, global = true, default_value_t = 1.0, value_parser = parse_scale)]
     pub scale: f32,
 
+    /// Draw a 3D model instead of the 2D cat, e.g. voxel-chicken
+    #[arg(long, global = true)]
+    pub model: Option<String>,
+
     /// Hide the system pointer so the cat is the cursor
     #[arg(long, global = true)]
     pub replace_cursor: bool,
@@ -36,6 +40,7 @@ impl Cli {
         RunOpts {
             mute: self.mute,
             scale: self.scale,
+            model: self.model.clone(),
             replace_cursor: self.replace_cursor,
             backend: self.backend.clone(),
             paused: self.paused,
@@ -47,6 +52,7 @@ impl Cli {
 pub struct RunOpts {
     pub mute: bool,
     pub scale: f32,
+    pub model: Option<String>,
     pub replace_cursor: bool,
     pub backend: String,
     pub paused: bool,
@@ -110,4 +116,21 @@ Optional nonzero-exit hook: export CATCURSOR_HOOK_EXIT=1
 "
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Cli, Command};
+    use clap::Parser;
+
+    #[test]
+    fn model_flag_is_global_and_copied_to_run_options() {
+        let cli = Cli::try_parse_from(["catcursor", "--model", "voxel-chicken"]).unwrap();
+        assert!(cli.command.is_none());
+        assert_eq!(cli.run_opts().model.as_deref(), Some("voxel-chicken"));
+
+        let cli = Cli::try_parse_from(["catcursor", "run", "--model", "voxel-chicken"]).unwrap();
+        assert!(matches!(cli.command, Some(Command::Run)));
+        assert_eq!(cli.run_opts().model.as_deref(), Some("voxel-chicken"));
+    }
 }

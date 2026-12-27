@@ -9,6 +9,9 @@ mod overlay;
 mod platform;
 mod tray;
 
+#[cfg(target_os = "linux")]
+mod model;
+
 use anyhow::Result;
 use clap::Parser;
 use cli::{Cli, Command};

@@ -10,9 +10,46 @@ use std::fmt::Display;
 use std::num::NonZeroU32;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
+use tiny_skia::Pixmap;
+
+enum CatRenderer {
+    Vector,
+    #[cfg(target_os = "linux")]
+    Model(Box<crate::model::ModelRenderer>),
+}
+
+impl CatRenderer {
+    fn load(model: Option<&str>) -> Result<Self> {
+        match model {
+            None => Ok(Self::Vector),
+            Some(id) => {
+                #[cfg(target_os = "linux")]
+                {
+                    Ok(Self::Model(Box::new(crate::model::ModelRenderer::load(
+                        id,
+                    )?)))
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    let _ = id;
+                    anyhow::bail!("3D models are only supported on Linux")
+                }
+            }
+        }
+    }
+
+    fn render(&mut self, frame: &catcursor_core::Frame, scale: f32, dt: f32) -> Result<Pixmap> {
+        match self {
+            Self::Vector => Ok(render(frame, scale)),
+            #[cfg(target_os = "linux")]
+            Self::Model(model) => model.render(frame, scale, dt),
+        }
+    }
+}
 
 pub fn run(opts: RunOpts) -> Result<()> {
     let mut platform = platform::open(&opts.backend)?;
+    let mut renderer = CatRenderer::load(opts.model.as_deref())?;
     let info = platform.info();
     eprintln!("catcursor: backend {} ({})", info.backend, info.detail);
 
@@ -40,9 +77,25 @@ pub fn run(opts: RunOpts) -> Result<()> {
 
     let audio = Audio::new();
     let result = if platform.uses_shell_overlay() {
-        gnome_loop(&mut *platform, &mut brain, &opts, ipc_rx, tray_rx, audio)
+        gnome_loop(
+            &mut *platform,
+            &mut brain,
+            &mut renderer,
+            &opts,
+            ipc_rx,
+            tray_rx,
+            audio,
+        )
     } else {
-        x11_loop(&mut *platform, &mut brain, &opts, ipc_rx, tray_rx, audio)
+        x11_loop(
+            &mut *platform,
+            &mut brain,
+            &mut renderer,
+            &opts,
+            ipc_rx,
+            tray_rx,
+            audio,
+        )
     };
     ipc::remove_socket();
     result
@@ -51,6 +104,7 @@ pub fn run(opts: RunOpts) -> Result<()> {
 fn gnome_loop(
     platform: &mut dyn Platform,
     brain: &mut CatBrain,
+    renderer: &mut CatRenderer,
     opts: &RunOpts,
     ipc_rx: Receiver<IpcRequest>,
     tray_rx: Receiver<String>,
@@ -94,7 +148,17 @@ fn gnome_loop(
         if frame.paused {
             warnings.check("hiding the cat", platform.hide_overlay());
         } else {
-            let pixmap = render(&frame, brain.scale);
+            let pixmap = match renderer.render(&frame, brain.scale, dt) {
+                Ok(pixmap) => pixmap,
+                Err(err) => {
+                    warnings.check("hiding the cat", platform.hide_overlay());
+                    warnings.check(
+                        "restoring the system pointer",
+                        platform.set_cursor_hidden(false),
+                    );
+                    return Err(err);
+                }
+            };
             let png = pixmap.encode_png().context("encode png")?;
             let size = pixmap.width() as i32;
             platform.present_png(frame.x as i32 - size / 2, frame.y as i32 - size / 2, &png)?;
@@ -113,6 +177,7 @@ fn gnome_loop(
 fn x11_loop(
     platform: &mut dyn Platform,
     brain: &mut CatBrain,
+    renderer: &mut CatRenderer,
     opts: &RunOpts,
     ipc_rx: Receiver<IpcRequest>,
     tray_rx: Receiver<String>,
@@ -130,6 +195,7 @@ fn x11_loop(
     struct App<'a> {
         platform: &'a mut dyn Platform,
         brain: &'a mut CatBrain,
+        renderer: &'a mut CatRenderer,
         opts: &'a RunOpts,
         ipc_rx: Receiver<IpcRequest>,
         tray_rx: Receiver<String>,
@@ -153,6 +219,7 @@ fn x11_loop(
             let size = ((CANVAS as f32) * self.brain.scale).round() as u32;
             let attrs = WindowAttributes::default()
                 .with_title("catcursor")
+                .with_visible(false)
                 .with_decorations(false)
                 // The X Shape mask provides transparency. An ARGB visual would
                 // be invisible under a compositor, as softbuffer sets no alpha.
@@ -240,8 +307,20 @@ fn x11_loop(
             if frame.paused {
                 window.set_visible(false);
             } else {
+                let pixmap = match self.renderer.render(&frame, self.brain.scale, dt) {
+                    Ok(pixmap) => pixmap,
+                    Err(err) => {
+                        self.warnings.check(
+                            "restoring the system pointer",
+                            self.platform.set_cursor_hidden(false),
+                        );
+                        window.set_visible(false);
+                        self.error = Some(err);
+                        event_loop.exit();
+                        return;
+                    }
+                };
                 window.set_visible(true);
-                let pixmap = render(&frame, self.brain.scale);
                 let w = pixmap.width();
                 let h = pixmap.height();
                 let _ = window.request_inner_size(PhysicalSize::new(w, h));
@@ -295,6 +374,7 @@ fn x11_loop(
     let mut app = App {
         platform,
         brain,
+        renderer,
         opts,
         ipc_rx,
         tray_rx,
@@ -317,6 +397,7 @@ fn x11_loop(
 fn x11_loop(
     _platform: &mut dyn Platform,
     _brain: &mut CatBrain,
+    _renderer: &mut CatRenderer,
     _opts: &RunOpts,
     _ipc_rx: Receiver<IpcRequest>,
     _tray_rx: Receiver<String>,

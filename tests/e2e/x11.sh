@@ -22,7 +22,9 @@ trap 'kill $XVFB ${APP:-} ${XEV:-} 2>/dev/null' EXIT
 for _ in $(seq 50); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.1; done
 
 start() {
-  catcursor --mute "$@" >"$OUT/daemon.log" 2>&1 &
+  local model_args=()
+  if [ -n "${MODEL:-}" ]; then model_args=(--model "$MODEL"); fi
+  catcursor --mute "${model_args[@]}" "$@" >"$OUT/daemon.log" 2>&1 &
   APP=$!
   for _ in $(seq 50); do
     catcursor status >/dev/null 2>&1 && [ -n "$(cat_window)" ] && return 0
@@ -65,7 +67,7 @@ cpu_percent() {
 
 # A bare X server draws no root cursor until a client sets one.
 xsetroot -cursor_name left_ptr
-shows_pointer() { xdotool mousemove 900 80; sleep 0.3; [ "$(lit 898 78)" != 0 ]; }
+shows_pointer() { xdotool mousemove 500 400; sleep 0.3; [ "$(lit 498 398)" != 0 ]; }
 check "test can see the system pointer" shows_pointer
 
 xdotool mousemove 200 200
@@ -165,6 +167,13 @@ check "pointer is hidden again after resume" eval '! pointer_visible'
 catcursor quit >/dev/null; wait "$APP"
 APP=
 check "pointer returns after quit" shows_pointer
+
+# A killed X11 client must release XFixes cursor hiding in either renderer mode.
+check "starts replace-cursor for SIGKILL" start --replace-cursor
+check "pointer hides before SIGKILL" eval '! pointer_visible'
+kill -KILL "$APP"; wait "$APP" 2>/dev/null
+APP=
+check "pointer returns after SIGKILL" shows_pointer
 
 check "starts paused" start --paused
 check "--paused is reported" is paused true

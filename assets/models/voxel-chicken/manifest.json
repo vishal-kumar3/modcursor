@@ -1,0 +1,43 @@
+{
+  "id": "voxel-chicken",
+  "name": "Voxel Chicken",
+  "species": "chicken",
+  "version": 1,
+  "glb": "model.glb",
+  "license": "LICENSE.txt",
+  "preview": "preview.png",
+  "scale": 1.0,
+  "required_animations": [
+    "idle",
+    "walk"
+  ],
+  "optional_animations": [
+    "run",
+    "flap",
+    "paw_both"
+  ],
+  "animations": {
+    "idle": "Idle",
+    "walk": "Walk",
+    "run": "Walk",
+    "flap": "Flap",
+    "paw_both": "Flap"
+  },
+  "fallback": {
+    "run": "walk",
+    "sit": "idle",
+    "lie_down": "idle",
+    "sleep": "idle",
+    "wake": "idle",
+    "paw_left": "idle",
+    "paw_right": "idle",
+    "paw_both": "flap",
+    "spin_fall": "idle",
+    "purr_turn": "idle",
+    "stretch": "idle",
+    "meow": "idle",
+    "roll": "idle",
+    "hiss": "idle",
+    "confuse": "idle"
+  }
+}

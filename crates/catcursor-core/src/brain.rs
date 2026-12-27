@@ -53,6 +53,26 @@ pub enum State {
 }
 
 impl State {
+    pub const ALL: [State; 17] = [
+        State::Idle,
+        State::Walk,
+        State::Run,
+        State::Sit,
+        State::LieDown,
+        State::Sleep,
+        State::Wake,
+        State::PawLeft,
+        State::PawRight,
+        State::PawBoth,
+        State::SpinFall,
+        State::PurrTurn,
+        State::Stretch,
+        State::Meow,
+        State::Roll,
+        State::Hiss,
+        State::Confuse,
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             State::Idle => "idle",

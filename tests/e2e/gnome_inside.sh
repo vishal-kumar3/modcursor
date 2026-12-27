@@ -51,13 +51,15 @@ says()    { js "$1" | grep -qF "(true, '$2')"; }
 visible() { says "Boolean($obj._actor && $obj._actor.visible)" "$1"; }
 hidden()  { says "Boolean($obj._hidden)" "$1"; }
 field()   { catcursor status 2>/dev/null | tr ' ' '\n' | sed -n "s/^$1=//p"; }
+MODEL_ARGS=()
+if [ -n "${MODEL:-}" ]; then MODEL_ARGS=(--model "$MODEL"); fi
 
 check "extension owns its D-Bus name" wait_for 'call Ping'
 if [ "$FAILS" -ne 0 ]; then
   grep -iE -A8 'catcursor|JS ERROR' "$OUT/shell.log" | head -60
   exit 1
 fi
-catcursor --mute --replace-cursor >"$OUT/daemon.log" 2>&1 &
+catcursor --mute --replace-cursor "${MODEL_ARGS[@]}" >"$OUT/daemon.log" 2>&1 &
 APP=$!
 check "daemon connects with the gnome backend" wait_for 'catcursor status && grep -q "backend gnome" "$OUT/daemon.log"'
 check "pointer is read through the Shell" call GetPointer
@@ -87,7 +89,7 @@ kill -KILL "$APP"; wait "$APP" 2>/dev/null
 check "killed daemon: cat is removed" wait_for 'visible false'
 check "killed daemon: pointer is restored" wait_for 'hidden false'
 
-catcursor --mute --replace-cursor >>"$OUT/daemon.log" 2>&1 &
+catcursor --mute --replace-cursor "${MODEL_ARGS[@]}" >>"$OUT/daemon.log" 2>&1 &
 APP=$!
 check "daemon reconnects" wait_for 'catcursor status && visible true'
 catcursor quit >/dev/null; wait "$APP"

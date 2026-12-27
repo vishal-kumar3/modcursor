@@ -9,12 +9,15 @@ Where to look. Design and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md).
 | `crates/catcursor-core/` | Pure logic: no OS calls, no I/O |
 | `crates/catcursor/` | The `catcursor` binary: CLI, overlay, platform backends |
 | `gnome/43/`, `gnome/45/` | GNOME Shell extensions (legacy imports / ESM for 45+) |
+| `assets/models/<model-id>/` | GLB model packages, manifests, previews, licenses, and notes |
 | `share/` | Desktop entry, icon, bash/zsh/fish hooks |
 | `packaging/build-deb.sh` | Builds `dist/catcursor_<version>_<arch>.deb` and `dist/SHA256SUMS` |
 | `install.sh` | Build from source and install |
 | `tests/e2e/` | Runtime tests of the built `.deb` in Docker |
 | `.github/instructions/` | Rules for editing each area |
 | `.github/skills/` | Step-by-step release and runtime-test procedures |
+| `planning/` | Feature discussions, approved plans, and implementation status |
+| `planning/features/` | Named feature planning documents |
 
 ## Source files
 
@@ -27,6 +30,10 @@ Where to look. Design and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md).
 | `catcursor/src/main.rs` | Command dispatch |
 | `catcursor/src/cli.rs` | clap definitions, `parse_scale`, shell hook help |
 | `catcursor/src/overlay.rs` | Main loop: X11 window and GNOME frame push, event draining, `status` |
+| `catcursor/src/model/asset.rs` | GLB and manifest validation, state-to-clip mapping |
+| `catcursor/src/model/anim.rs` | Node-transform animation sampling and hierarchy matrices |
+| `catcursor/src/model/gpu.rs` | Headless offscreen wgpu pipeline and readback |
+| `catcursor/src/model/mod.rs` | Optional model renderer and playback clock |
 | `catcursor/src/ipc.rs` | Local socket server/client, `parse_line` |
 | `catcursor/src/platform/mod.rs` | `Platform` trait and backend selection |
 | `catcursor/src/platform/linux.rs` | X11 (XInput2, XFixes, Shape), GNOME D-Bus client, volume watcher |

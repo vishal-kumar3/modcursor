@@ -7,6 +7,7 @@
 ```
 crates/catcursor-core/     OS-free brain, poses, drawing, sound synthesis
 crates/catcursor/          binary: CLI, overlay loop, IPC, tray, audio out
+  src/model/               optional GLB loader, animation sampler, offscreen wgpu renderer
   src/platform/            trait + linux (X11, Wayland probe) + windows stubs
 share/shell/               opt-in bash / zsh / fish hooks
 share/applications/        desktop entry
@@ -24,7 +25,24 @@ Two deviations, both forced by the overlay itself:
    - sets the X Shape **bounding** region to pixels whose alpha is above a threshold, so the desktop shows through around the cat
    - sets the X Shape **input** region empty, and also calls `set_cursor_hittest(false)`, so clicks pass through
 
-   Wayland and Windows keep real per-pixel alpha as the target. wgpu was not needed for the Linux proof; a later Windows/Wayland present backend can swap in wgpu or a layered-window blit without touching the core.
+   Wayland and Windows keep real per-pixel alpha as the target. The default 2D present path does not need wgpu; the optional model renderer uses a separate headless wgpu path, without changing presentation.
+
+### Optional 3D model path
+
+`--model voxel-chicken` selects a Linux-only renderer; without it, the 2D tiny-skia cat is
+unchanged. The model loader validates the manifest and embedded GLB, maps every brain state to
+one of the asset's `Idle`, `Walk`, or `Flap` node-transform clips, and samples LINEAR keys with
+a 0.12 s cross-fade. The 3D renderer runs wgpu headlessly, renders to a transparent
+`Rgba8UnormSrgb` texture, then reads it back into the same `tiny_skia::Pixmap`/PNG boundary used
+by the existing overlays. It does not create a surface or swapchain and does not change the
+platform interface, X11 shape mask, GNOME extension, IPC, or D-Bus contract.
+
+This milestone supports translation, rotation, and scale channels only; it rejects skinning,
+morph targets, external buffers/images, and non-LINEAR clips. The renderer supplies its camera
+and lighting without modifying the GLB. A missing asset, unsupported model, or unavailable GPU
+is a fatal error when `--model` was requested—there is no 2D fallback. The package recommends
+Vulkan and Mesa/EGL runtime libraries; software adapters such as lavapipe are valid. The tray
+icon and autostart continue to use the 2D renderer.
 
 2. **Tray backend.** The `ksni` crate talks StatusNotifier over D-Bus on its own thread and needs no GTK loop on the winit thread. A GTK/AppIndicator tray would. If no tray host is running the app logs it and carries on; the CLI does everything the menu does.
 

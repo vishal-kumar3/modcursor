@@ -1,0 +1,19 @@
+Voxel Chicken
+
+Title: Voxel Chicken
+Author: vinish.dev
+Source: https://vinish.dev/free-3d-models/
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+License URL: https://creativecommons.org/licenses/by/4.0/
+GLB metadata credit: "Voxel Chicken" by vinish.dev
+
+Required attribution:
+"Voxel Chicken" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0
+
+Modifications:
+The model and animations may be used, adapted, and redistributed under CC BY 4.0.
+This packaged copy is exported as model.glb. Catcursor-specific manifest metadata and
+preview artwork do not change the underlying model license.
+
+The complete license text is available at:
+https://creativecommons.org/licenses/by/4.0/legalcode

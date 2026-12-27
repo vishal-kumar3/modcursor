@@ -24,6 +24,7 @@ install -d "$PREFIX/bin" \
   "$PREFIX/share/applications" \
   "$PREFIX/share/icons/hicolor/256x256/apps" \
   "$PREFIX/share/catcursor/shell" \
+  "$PREFIX/share/catcursor/models" \
   "$PREFIX/share/gnome-shell/extensions"
 
 install -m 755 "$BIN_SRC" "$PREFIX/bin/catcursor"
@@ -32,6 +33,7 @@ install -m 644 "$ROOT/share/icons/hicolor/256x256/apps/catcursor.png" "$PREFIX/s
 install -m 644 "$ROOT/share/shell/catcursor.bash" "$PREFIX/share/catcursor/shell/catcursor.bash"
 install -m 644 "$ROOT/share/shell/catcursor.zsh" "$PREFIX/share/catcursor/shell/catcursor.zsh"
 install -m 644 "$ROOT/share/shell/catcursor.fish" "$PREFIX/share/catcursor/shell/catcursor.fish"
+cp -a "$ROOT/assets/models/voxel-chicken" "$PREFIX/share/catcursor/models/"
 
 install_ext() {
   src="$1"
