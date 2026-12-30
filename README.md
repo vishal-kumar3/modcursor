@@ -55,7 +55,7 @@ searched. Every state has its own motion, and the model adds small 2D effects:
 | stretch | chicken reaches out with one leg back; fox play bow |
 | run / sleep / wake | speed lines and dust / "zzz" / startled hop with "!" |
 | left / right / middle click | impact star and cracks / swoosh / leap with landing ring |
-| scroll up / down | curls into a ball, one turn backwards / forwards per notch, with green / orange chevrons |
+| scroll up / down | curls into a ball, one turn backwards / forwards per notch (no effect) |
 | meow / volume / load | howl with sound arcs / dance with equaliser bars / looking up (chicken, tapping a foot) or back (fox) with a thought bubble |
 | hiss / confuse | red spikes and error tag / head tilting side to side with "?" |
 | slow / fast shake | pirouette with hearts and a ring underfoot / stagger and topple with spiral eyes and stars |

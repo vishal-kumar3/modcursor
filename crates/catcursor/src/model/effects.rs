@@ -110,8 +110,6 @@ pub fn draw(pixmap: &mut Pixmap, scene: &Scene) {
             error_tag(&mut p, t);
         }
         "confuse" => question(&mut p, t),
-        "scroll_up" => chevrons(&mut p, t, -1.0),
-        "scroll_down" => chevrons(&mut p, t, 1.0),
         "meow" => sound_arcs(&mut p, t, anchors.beak),
         "volume" => equaliser(&mut p, t),
         "typing" => keyboard(&mut p, t, layout.keyboard),
@@ -680,22 +678,6 @@ fn question(p: &mut Painter, t: f32) {
     );
 }
 
-fn chevrons(p: &mut Painter, t: f32, direction: f32) {
-    let color = if direction < 0.0 {
-        GREEN
-    } else {
-        [0xFB, 0x92, 0x3C]
-    };
-    let slide = direction * 14.0 * (t % 0.4) / 0.4;
-    for offset in [-8.0, 8.0] {
-        let y = 80.0 + offset + slide;
-        let tip = y + direction * 4.0;
-        let back = y - direction * 4.0;
-        let chevron = polyline([(140.0, back), (147.0, tip), (154.0, back)], false);
-        p.line(chevron, 4.0, color);
-    }
-}
-
 fn sound_arcs(p: &mut Painter, t: f32, beak: Point) {
     if !(0.15..1.05).contains(&t) {
         return;
@@ -889,8 +871,6 @@ mod tests {
             "purr_turn",
             "hiss",
             "confuse",
-            "scroll_up",
-            "scroll_down",
             "meow",
             "volume",
             "typing",
