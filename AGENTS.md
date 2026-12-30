@@ -1,6 +1,6 @@
 # Agent guide
 
-`catcursor` is a desktop cat that follows the pointer: a Rust workspace plus GNOME Shell extensions. Linux only; Windows is a stub.
+`catcursor` is a desktop cat that follows the pointer: a Rust workspace plus GNOME Shell extensions. Linux, plus an experimental Windows build that has not run on real Windows.
 
 Start at [REPO_MAP.md](REPO_MAP.md). Design details are in [ARCHITECTURE.md](ARCHITECTURE.md), user behaviour in [README.md](README.md).
 

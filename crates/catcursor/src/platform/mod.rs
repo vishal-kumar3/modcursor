@@ -25,6 +25,8 @@ pub struct SessionInfo {
 pub trait Platform {
     fn poll(&mut self) -> Result<PointerSample>;
     fn set_cursor_hidden(&mut self, hidden: bool) -> Result<()>;
+    /// Shape the overlay window, for the X11 backend.
+    #[cfg_attr(windows, allow(dead_code))]
     fn after_present(&mut self, window_xid: Option<u32>, rgba: &[u8], w: u32, h: u32)
         -> Result<()>;
     fn take_volume_changed(&mut self) -> bool;

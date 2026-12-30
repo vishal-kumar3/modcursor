@@ -1127,7 +1127,7 @@ fn decode_png(bytes: &[u8]) -> Result<Texture> {
     if info.bit_depth != png::BitDepth::Eight {
         bail!("base colour PNG must expand to 8 bits per channel");
     }
-    let channels = info.color_type.samples() as usize;
+    let channels = info.color_type.samples();
     let expected = (info.width as usize)
         .checked_mul(info.height as usize)
         .and_then(|pixels| pixels.checked_mul(channels))

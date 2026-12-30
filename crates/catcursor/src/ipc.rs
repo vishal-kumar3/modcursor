@@ -23,11 +23,20 @@ pub fn socket_label() -> String {
     }
     #[cfg(windows)]
     {
-        "catcursor".into()
+        format!(r"\\.\pipe\{}", pipe_name())
     }
 }
 
-fn name() -> Result<interprocess::local_socket::Name<'static>> {
+/// Pipe names are shared by every user of the machine, so keep one per user.
+#[cfg(windows)]
+fn pipe_name() -> String {
+    match std::env::var("USERNAME") {
+        Ok(user) => format!("catcursor-{user}"),
+        Err(_) => "catcursor".into(),
+    }
+}
+
+pub fn name() -> Result<interprocess::local_socket::Name<'static>> {
     #[cfg(unix)]
     {
         let path = socket_label();
@@ -35,7 +44,7 @@ fn name() -> Result<interprocess::local_socket::Name<'static>> {
     }
     #[cfg(windows)]
     {
-        Ok("catcursor".to_ns_name::<GenericNamespaced>()?.into_owned())
+        Ok(pipe_name().to_ns_name::<GenericNamespaced>()?.into_owned())
     }
 }
 
@@ -73,7 +82,15 @@ pub struct IpcRequest {
 
 fn serve(listener: interprocess::local_socket::Listener, tx: Sender<IpcRequest>) {
     for conn in listener.incoming() {
-        let Ok(mut conn) = conn else { continue };
+        let mut conn = match conn {
+            Ok(conn) => conn,
+            Err(error) => {
+                eprintln!("catcursor: control connection failed: {error}");
+                // A lasting failure must not spin.
+                thread::sleep(Duration::from_secs(1));
+                continue;
+            }
+        };
         let mut reader = BufReader::new(&mut conn);
         let mut line = String::new();
         // An empty read is another instance probing whether we are alive.
@@ -98,8 +115,13 @@ fn serve(listener: interprocess::local_socket::Listener, tx: Sender<IpcRequest>)
 }
 
 pub fn client_send(line: &str) -> Result<()> {
-    let mut stream = interprocess::local_socket::Stream::connect(name()?)
-        .map_err(|e| anyhow!("overlay is not running ({e})"))?;
+    let mut stream =
+        interprocess::local_socket::Stream::connect(name()?).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused => {
+                anyhow!("overlay is not running ({e})")
+            }
+            _ => anyhow!("cannot reach the overlay at {} ({e})", socket_label()),
+        })?;
     writeln!(stream, "{line}")?;
     let mut reader = BufReader::new(stream);
     let mut reply = String::new();

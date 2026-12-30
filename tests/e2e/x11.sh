@@ -197,6 +197,17 @@ check "restarts over a stale socket" start
 catcursor quit >/dev/null; wait "$APP"
 APP=
 
+settings_window() { xdotool search --name '^catcursor settings$' 2>/dev/null | head -1; }
+catcursor settings >"$OUT/settings.log" 2>&1 &
+SETTINGS=$!
+for _ in $(seq 100); do [ -n "$(settings_window)" ] && break; sleep 0.1; done
+sleep 4
+shot settings
+check "settings window opens" eval 'kill -0 $SETTINGS && [ -n "$(settings_window)" ]'
+check "settings window is drawn" eval \
+  '[ "$(convert "$OUT/settings.png" -format "%[fx:mean>0.05]" info:)" = 1 ]'
+kill "$SETTINGS"; wait "$SETTINGS" 2>/dev/null
+
 entry="$HOME/.config/autostart/catcursor.desktop"
 catcursor autostart enable >/dev/null
 check "autostart enable writes an entry" grep -q '^Exec=/.*catcursor run$' "$entry"

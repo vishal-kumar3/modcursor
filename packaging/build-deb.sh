@@ -55,8 +55,8 @@ Version: $VERSION
 Section: utils
 Priority: optional
 Architecture: $ARCH
-Depends: libc6 (>= 2.34), libasound2t64 | libasound2, libx11-6, libx11-xcb1, libxcursor1, libxext6, libxfixes3, libxi6, libxkbcommon-x11-0, libxrandr2, libxrender1
-Recommends: pulseaudio-utils | pipewire-pulse, gnome-shell, libvulkan1, mesa-vulkan-drivers, libegl1, libgl1-mesa-dri
+Depends: libc6 (>= 2.34), libasound2t64 | libasound2, libx11-6, libx11-xcb1, libxcursor1, libxext6, libxfixes3, libxi6, libxkbcommon0, libxkbcommon-x11-0, libxrandr2, libxrender1, libegl1, libgl1, libwayland-client0, libwayland-cursor0, libwayland-egl1
+Recommends: pulseaudio-utils | pipewire-pulse, gnome-shell, libvulkan1, mesa-vulkan-drivers, libgl1-mesa-dri
 Maintainer: catcursor contributors
 Description: Desktop cat that follows the pointer
  Original animated cat overlay for X11, plus a GNOME Shell extension

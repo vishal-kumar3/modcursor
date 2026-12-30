@@ -41,7 +41,7 @@ impl Gpu {
     async fn new_async(texture: &super::asset::Texture) -> Result<Self> {
         let instance = wgpu::Instance::new(
             wgpu::InstanceDescriptor {
-                backends: wgpu::Backends::VULKAN | wgpu::Backends::GL,
+                backends: wgpu::Backends::VULKAN | wgpu::Backends::DX12 | wgpu::Backends::GL,
                 ..wgpu::InstanceDescriptor::new_without_display_handle()
             }
             .with_env(),
@@ -54,7 +54,7 @@ impl Gpu {
                 ..Default::default()
             })
             .await
-            .context("no usable headless Vulkan or GL adapter; try running without --model")?;
+            .context("no usable headless GPU adapter (Vulkan, DirectX 12 or GL); try running without --model")?;
         let info = adapter.get_info();
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {

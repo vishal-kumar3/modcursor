@@ -233,6 +233,21 @@ impl ModelRenderer {
         self.effects = settings.effects.clone();
     }
 
+    /// Forget the animation in progress, so the next frame starts from scratch.
+    pub fn restart(&mut self) {
+        let (turn_rate, body_tilt) = (self.rig.turn_rate, self.rig.body_tilt);
+        self.rig = Default::default();
+        self.rig.turn_rate = turn_rate;
+        self.rig.body_tilt = body_tilt;
+        self.clip = None;
+        self.state = None;
+        self.previous_state_time = None;
+        self.time = 0.0;
+        self.blend_from = None;
+        self.last_pose = None;
+        self.size = 1.0;
+    }
+
     /// Half the size of the model in canvas pixels at scale 1.
     pub fn radius(&self) -> f32 {
         self.radius

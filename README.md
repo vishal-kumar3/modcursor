@@ -2,7 +2,7 @@
 
 A native desktop cat that follows the pointer. The default 2D cat, its animation, and sounds are original, inspired by the personality of bitan_builds' Cat cursor. This project does not use that project's assets, name, or code.
 
-The Rust core is the only brain. X11 and (later) Windows draw with a winit overlay. **GNOME Wayland is first-class**: a GNOME Shell extension draws the cat in the shell chrome and reports `global.get_pointer()`, because normal Wayland clients cannot read the global pointer or stay click-through over every window.
+The Rust core is the only brain. X11 draws with a winit overlay and [Windows](#windows-experimental) with a layered window. **GNOME Wayland is first-class**: a GNOME Shell extension draws the cat in the shell chrome and reports `global.get_pointer()`, because normal Wayland clients cannot read the global pointer or stay click-through over every window.
 
 ## What it does
 
@@ -15,13 +15,13 @@ The Rust core is the only brain. X11 and (later) Windows draw with a winit overl
 - Types along while you type (X11, or GNOME with the [`input` group](#gnome-wayland-typing-and-wheel-scroll); it learns that a key was pressed, never which one)
 - Hiss on terminal `command not found`, a puzzled look when a command fails
 - Optional hide-the-real-pointer mode
-- [Config file](#configuration) with live reload
+- [Settings window](#settings-window) and [config file](#configuration), both applied live
 - Tray icon where StatusNotifier works, plus CLI flags
 - `catcursor react <event>` control socket for shell hooks and other tools
 
 ## Optional 3D model (Milestone 1)
 
-The 2D cat remains the default. On Linux, opt in to the bundled voxel chicken with:
+The 2D cat remains the default. Opt in to the bundled voxel chicken with:
 
 ```sh
 catcursor --model voxel-chicken
@@ -40,8 +40,8 @@ The 3D cat shrinks to 70 % while idle, sitting, lying, sleeping, typing and on a
 grows back when it moves or reacts, easing over about 0.4 s. The gap, speeds, turning, lunge, ball
 and shrinking are [configurable](#configuration).
 
-The model renders offscreen through wgpu and uses the existing X11 shape-mask or GNOME PNG
-overlay. A usable Vulkan or GL GPU adapter is required; software rendering such as Mesa
+The model renders offscreen through wgpu and uses the same overlay as the 2D cat. A usable
+Vulkan, GL or (Windows) DirectX 12 adapter is required; software rendering such as Mesa
 lavapipe is supported. If model loading or GPU initialization fails, catcursor exits with an
 error instead of silently drawing the 2D cat. Omit `--model` to run the 2D renderer.
 
@@ -63,7 +63,37 @@ searched. Every state has its own motion, and the model adds small 2D effects:
 
 The keyboard's lit keys are random; they never reflect what you type. Walk/run playback follows
 the pet's speed. The tray icon stays the 2D cat. Set `model` in the config file to use a model by
-default, including at autostart. Model importing is not part of this milestone.
+default, including at autostart. Add your own model by importing its folder in the
+[settings window](#settings-window).
+
+## Windows (experimental)
+
+Windows 10 or 11, 64-bit. **It has not been run on real Windows yet**: it was cross-built on Linux
+and smoke-tested under Wine (2D cat, settings window and command line).
+
+Build the zip on Linux (needs `cargo-zigbuild` with zig, or `gcc-mingw-w64-x86-64`, and the
+`x86_64-pc-windows-gnu` Rust target):
+
+```sh
+./packaging/windows/build-zip.sh   # dist/catcursor_<version>_windows_x86_64.zip
+```
+
+Unzip it on Windows, then install for the current user and start it:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1
+catcursor                   # in a new terminal, or use the Start menu
+catcursor hooks install     # PowerShell reactions
+catcursor autostart enable
+```
+
+`uninstall.ps1` removes it and keeps your settings. The config file is
+`%APPDATA%\catcursor\config.toml`; warnings from a run without a console go to
+`%LOCALAPPDATA%\catcursor\catcursor.log`. The tray menu has the same entries as on Linux.
+
+With the pointer hidden, `catcursor-guard.exe` watches the cat and restores the pointer even if
+it is killed. Killing both at once leaves the pointer hidden until catcursor next starts or you
+sign out. Typing reactions read only that a key event happened, never which key.
 
 ## Debian 12 (bookworm) — one command
 
@@ -154,6 +184,7 @@ catcursor react command-not-found
 catcursor react meow
 catcursor react nonzero-exit 2 # a command ended with exit code 2
 
+catcursor settings             # the settings window
 catcursor config init          # write a commented config file
 catcursor config path          # where it is
 catcursor config check         # report mistakes in it
@@ -193,15 +224,31 @@ Touchpad scrolling is not read, so it does not trigger the scroll reaction over 
 
 Idle CPU stays low: the overlay is a small window (or a small Shell actor), sleep ticks at ~12 Hz, and the pixmap is only ~160 px.
 
+## Settings window
+
+`catcursor settings`, "Settings…" in the tray menu, or the app menu entry's "Settings" action.
+
+| Tab | What you can change |
+| --- | --- |
+| General | pet (with previews), size, sound and volume, pointer hiding, start at login, model import |
+| Behaviour | following, facing, movement, resting, shrinking, clicks, scrolling, shaking, ignored exit codes |
+| Events | which animation each event plays, custom events, a test button |
+| Animations | duration, sound and effects per animation, with a live preview |
+
+Save writes the config file, keeping your comments, and the running cat picks it up at once.
+
+**Importing a model** takes a folder holding `manifest.json` and its GLB (see `assets/models/fox`
+for an example). It is checked, then copied to `models/` beside the config file.
+
 ## Configuration
 
 The file is `$XDG_CONFIG_HOME/catcursor/config.toml` (`~/.config/catcursor/config.toml`), or the
 path in `CATCURSOR_CONFIG`. `catcursor config init` writes it with every setting commented (see
 [the template](crates/catcursor/src/config.toml)); it never overwrites a file. It covers the model,
-scale, sound, pointer hiding, which animation each event plays, custom events, durations, sounds,
-following, facing, idle times, clicks, scrolling, shaking and ignored exit codes.
+scale, sound and volume, pointer hiding, which animation each event plays, custom events,
+durations, sounds, effects, following, facing, idle times, clicks, scrolling, shaking and ignored exit codes.
 
-Saved changes apply to the running cat, except `model`, which needs a restart. Command line flags
+Saved changes, including `model`, apply to the running cat. Command line flags
 win over the file. A file with mistakes stops catcursor at start; during a run it prints the error
 and keeps the previous settings.
 
@@ -230,7 +277,8 @@ Failing commands also react by default, except exit codes 127 (not found, which 
 reaction), 130 (Ctrl+C), 141 (broken pipe) and 148 (Ctrl+Z); change the list with
 `terminal.ignore_exit_codes`. `export CATCURSOR_HOOK_EXIT=0` reports unknown commands only.
 
-Windows later: PowerShell `$ExecutionContext.InvokeCommand.CommandNotFoundAction` can call `catcursor react command-not-found`.
+On Windows, `catcursor hooks install` sets up Windows PowerShell and PowerShell 7 instead;
+Command Prompt has no hook.
 
 ## Session support
 
@@ -274,7 +322,7 @@ Build the `.deb` on Debian 12 (or a bookworm chroot) to keep the glibc requireme
 
 ## Known limits
 
-- Linux only. The Windows backend is a stub.
+- Windows is untested on real hardware, including 3D models, tray, volume and typing reactions, pointer hiding, hooks and the installer. There is no MSI installer.
 - The packaged binary is built for `amd64`.
 - On GNOME Wayland, Mutter only sends extension events for the Shell stage. Held-button masks remain globally readable and are sampled every 8 ms, but taps shorter than that interval can be missed. Application-window scrolling bypasses extension event hooks; a mouse wheel is still seen through `/dev/input` (see above), a touchpad is not.
 - When facing left, the cat's eyes look away from the pointer.

@@ -8,7 +8,6 @@ use anyhow::Result;
 use catcursor_core::{render, CatBrain, ExternalEvent, Frame, Input, Settings, CANVAS};
 use std::collections::HashSet;
 use std::fmt::Display;
-use std::num::NonZeroU32;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
@@ -249,7 +248,7 @@ fn shell_loop(
         if platform.take_typed() && !brain.paused() {
             events.push(ExternalEvent::React("typing".into()));
         }
-        warnings.check("reading typing and scroll input", platform.check_input());
+        warnings.check("reading input or volume", platform.check_input());
         let frame = brain.tick(&Input {
             pointer_x: sample.x,
             pointer_y: sample.y,
@@ -314,6 +313,7 @@ fn x11_loop(
     audio: Audio,
 ) -> Result<()> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use std::num::NonZeroU32;
     use std::rc::Rc;
     use winit::application::ApplicationHandler;
     use winit::dpi::{PhysicalPosition, PhysicalSize};
@@ -619,9 +619,15 @@ fn drain_events(
 
 /// The settings window runs in its own process, with its own event loop.
 fn open_settings() -> std::io::Result<()> {
-    let mut child = std::process::Command::new(std::env::current_exe()?)
-        .arg("settings")
-        .spawn()?;
+    let mut command = std::process::Command::new(std::env::current_exe()?);
+    command.arg("settings");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: no console for the child.
+        command.creation_flags(0x0800_0000);
+    }
+    let mut child = command.spawn()?;
     std::thread::spawn(move || child.wait());
     Ok(())
 }

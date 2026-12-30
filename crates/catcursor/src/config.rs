@@ -5,7 +5,7 @@ use catcursor_core::Settings;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-const TEMPLATE: &str = include_str!("config.toml");
+pub const TEMPLATE: &str = include_str!("config.toml");
 /// How often the running overlay looks for changes.
 const CHECK_EVERY: Duration = Duration::from_millis(500);
 
@@ -27,7 +27,7 @@ pub fn path() -> Result<PathBuf> {
     Ok(directory.join("catcursor/config.toml"))
 }
 
-fn parse(text: &str) -> Result<Settings> {
+pub fn parse(text: &str) -> Result<Settings> {
     let settings: Settings = toml::from_str(text)?;
     settings.validate().map_err(|error| anyhow!(error))?;
     Ok(settings)

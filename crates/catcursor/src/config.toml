@@ -1,5 +1,5 @@
-# catcursor configuration. Saved changes apply to the running cat at once
-# (except `model`, which needs a restart). Check the file with `catcursor config check`.
+# catcursor configuration. Saved changes apply to the running cat at once.
+# Check the file with `catcursor config check`, or edit it with `catcursor settings`.
 # Delete any line to get its default back. Command line flags win over this file.
 # Distances are pixels, speeds pixels per second, times seconds.
 

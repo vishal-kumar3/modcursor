@@ -10,7 +10,7 @@ pub const NONE: &str = "none";
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
-    /// Model id, or empty for the 2D cat. Read at start only.
+    /// Model id, or empty for the 2D cat.
     pub model: String,
     pub scale: f32,
     pub sound: bool,

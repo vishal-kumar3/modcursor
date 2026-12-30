@@ -26,7 +26,7 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub replace_cursor: bool,
 
-    /// Force a backend: auto, x11, gnome
+    /// Force a backend: auto, x11, gnome, windows
     #[arg(long, global = true, default_value = "auto")]
     pub backend: String,
 
@@ -70,7 +70,7 @@ pub enum ConfigAction {
 
 #[derive(Subcommand, Clone, Copy, Debug)]
 pub enum HooksAction {
-    /// Source the hooks from your bash, zsh and fish startup files
+    /// Source the hooks from your shell startup files: bash, zsh and fish, or PowerShell on Windows
     Install,
 }
 
@@ -135,6 +135,21 @@ pub fn parse_scale(value: &str) -> Result<f32, String> {
 }
 
 pub fn print_shell_help() -> anyhow::Result<()> {
+    #[cfg(windows)]
+    println!(
+        "\
+`catcursor hooks install` sets up Windows PowerShell and PowerShell 7 for you.
+To do it by hand, run `notepad $PROFILE.CurrentUserAllHosts` and add:
+
+  . \"$env:LOCALAPPDATA\\Programs\\catcursor\\shell\\catcursor.ps1\"
+
+Profiles need an execution policy that allows local scripts:
+  Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+The hook reports unknown and failing commands in the background.
+To report unknown commands only: $env:CATCURSOR_HOOK_EXIT = '0'
+"
+    );
+    #[cfg(not(windows))]
     println!(
         "\
 `catcursor hooks install` sets up bash, zsh and fish for you.

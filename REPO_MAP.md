@@ -10,8 +10,9 @@ Where to look. Design and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md).
 | `crates/catcursor/` | The `catcursor` binary: CLI, overlay, platform backends |
 | `gnome/43/`, `gnome/45/` | GNOME Shell extensions (legacy imports / ESM for 45+) |
 | `assets/models/<model-id>/` | GLB model packages, manifests, previews, licenses, and notes |
-| `share/` | Desktop entry, icon, bash/zsh/fish hooks |
+| `share/` | Desktop entry, icon, bash/zsh/fish/PowerShell hooks |
 | `packaging/build-deb.sh` | Builds `dist/catcursor_<version>_<arch>.deb` and `dist/SHA256SUMS` |
+| `packaging/windows/` | Windows zip build, per-user `install.ps1` / `uninstall.ps1` |
 | `install.sh` | Build from source and install |
 | `tests/e2e/` | Runtime tests of the built `.deb` in Docker |
 | `.github/instructions/` | Rules for editing each area |
@@ -48,10 +49,12 @@ Where to look. Design and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md).
 | `catcursor/src/platform/mod.rs` | `Platform` trait and backend selection |
 | `catcursor/src/platform/linux.rs` | X11 (XInput2 buttons/scroll/key presses, XFixes, Shape), GNOME D-Bus client, volume watcher |
 | `catcursor/src/platform/evdev_input.rs` | Key-press and wheel input from `/dev/input` for GNOME |
-| `catcursor/src/platform/windows.rs` | Stub |
-| `catcursor/src/tray.rs` | StatusNotifierItem menu (ksni) |
+| `catcursor/src/platform/windows.rs`, `platform/windows/` | Layered window, Raw Input, volume watcher, cursor hiding |
+| `catcursor/src/bin/catcursor-guard.rs` | Restores the Windows pointer if catcursor is killed |
+| `catcursor/src/settings_ui/` | Settings window: `app.rs`, one file per tab, `store.rs` (save), `preview.rs`, `remote.rs` |
+| `catcursor/src/tray.rs` | StatusNotifierItem menu (ksni) and the Windows notification icon |
 | `catcursor/src/audio.rs` | rodio playback |
-| `catcursor/src/autostart.rs` | XDG autostart entry |
+| `catcursor/src/autostart.rs` | XDG autostart entry or Windows Run key |
 
 ## Common changes
 
@@ -61,5 +64,5 @@ Where to look. Design and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md).
 | Add a CLI command | `cli.rs`, `main.rs`, `ipc.rs` `parse_line`, tray entry in `tray.rs` if wanted, README |
 | Change the GNOME D-Bus interface | both `extension.js` files and the client in `platform/linux.rs` |
 | Add a runtime library | `Depends` in `packaging/build-deb.sh`, build notes in README |
-| Add a setting | `settings.rs` (field, default, `validate`), `catcursor/src/config.toml`, README |
+| Add a setting | `settings.rs` (field, default, `validate`), `catcursor/src/config.toml`, its tab in `settings_ui/`, README |
 | Change shell hooks | `share/shell/catcursor.{bash,zsh,fish}` |

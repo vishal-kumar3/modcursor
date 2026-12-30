@@ -8,7 +8,8 @@
 crates/catcursor-core/     OS-free brain, poses, drawing, sound synthesis
 crates/catcursor/          binary: CLI, overlay loop, IPC, tray, audio out
   src/model/               optional GLB loader, animation sampler, offscreen wgpu renderer
-  src/platform/            trait + linux (X11, Wayland probe) + windows stubs
+  src/platform/            trait + linux (X11, GNOME) + windows
+  src/settings_ui/         the egui settings window (`catcursor settings`)
 share/shell/               opt-in bash / zsh / fish hooks
 share/applications/        desktop entry
 ```
@@ -50,7 +51,7 @@ The window keeps its size; the renderer eases the drawn model and its effects be
 states), scaling about the body's middle. The `paw_left` impact is drawn behind the model so it does
 not hide the beak.
 
-`--model voxel-chicken` (or `model` in the config file) selects a Linux-only renderer; without it, the 2D tiny-skia cat is
+`--model voxel-chicken` (or `model` in the config file) selects the 3D renderer; without it, the 2D tiny-skia cat is
 unchanged. The model loader validates the manifest and embedded GLB, maps every brain state to
 the asset's authored clips, and samples LINEAR keys with a state cross-fade (0.06 s into click and
 scroll states, 0.6 s into sleep, otherwise 0.18 s). Walk/run playback scales with the pet's
@@ -105,7 +106,11 @@ X11 client libraries are loaded at run time by winit, so `ldd` does not list the
 
 Tunables are in `Settings` (`settings.rs`): the core defines and validates them, the binary
 (`config.rs`) finds and parses the TOML file, checks it every 500 ms and applies changes, keeping
-command line flags and unchanged run-time `scale`/`sound` choices. `model` is read only at start.
+command line flags and unchanged run-time `scale`/`sound` choices. A changed `model` is loaded in
+place; if that fails the previous one stays.
+
+Models are searched in `CATCURSOR_MODELS_DIR` (exclusively, when set), else `models/` beside the
+config file (imports), `../share/catcursor/models` and `models/` beside the executable.
 
 A shake (`shake.rs`) is at least `shake.reversals` direction changes within the window. From
 `shake.fast_speed` it is fast (`spin_fall`); otherwise it is slow (`purr_turn`) and waits
@@ -152,7 +157,7 @@ enters `drag` until release. These mappings and values are settings.
 
 ## Platform trait
 
-`crates/catcursor/src/platform/mod.rs` is the source of truth. In short: `poll` (pointer, buttons, scroll), `set_cursor_hidden`, `screen`, `present_png` and `hide_overlay` (shell-drawn backends), `after_present` (window shaping), `uses_shell_overlay`, `take_volume_changed`, `take_typed` (default: never), `check_input` (input failures for the overlay's `Warnings`) and `info`.
+`crates/catcursor/src/platform/mod.rs` is the source of truth. In short: `poll` (pointer, buttons, scroll), `set_cursor_hidden`, `screen`, `present` and `hide_overlay` (backends that draw the overlay themselves: GNOME and Windows), `after_present` (window shaping), `uses_shell_overlay`, `take_volume_changed`, `take_typed` (default: never), `check_input` (input failures for the overlay's `Warnings`) and `info`.
 
 **Typing and privacy.** The X11 backend adds `XI_RawKeyPress` to its XInput2 selection. The listener
 thread matches the event type, discards the event without reading it, and sets one atomic flag.
@@ -198,7 +203,15 @@ Two extension trees ship because GNOME 45 switched to ESM: `gnome/43` for Debian
 
 Other Wayland compositors: there is no portable global pointer protocol. The backend tries XWayland (`DISPLAY` + `XQueryPointer`) and exits with a message naming KDE and wlroots limits if that fails.
 
-Windows (stubs that compile): `GetCursorPos`, layered click-through window, `IAudioEndpointVolumeCallback`, a tray implementation, autostart via the Run key or a Startup shortcut, IPC via named pipe. PowerShell: `$ExecutionContext.InvokeCommand.CommandNotFoundAction`.
+**Windows** (`platform/windows/`) draws a layered, click-through, topmost window with
+`UpdateLayeredWindow` (per-pixel alpha), is per-monitor DPI aware, reads the pointer with
+`GetCursorPos`, and buttons, wheel and typing through Raw Input. For keyboards only the raw input
+header is read, so no key code is seen. A thread polls the default output's level and mute. The
+cursor is hidden by replacing the system cursors, which outlives the process, so before hiding it
+starts `catcursor-guard.exe`, which waits for catcursor to end and reloads the cursors. If the guard
+cannot start, or cursors cannot be reloaded, the pointer is never hidden. The tray
+(`Shell_NotifyIcon`), autostart (`HKCU` Run key) and PowerShell hooks live beside their Linux
+counterparts.
 
 ## Overlay window
 
@@ -208,7 +221,7 @@ Flags: no decorations, override-redirect, `WindowLevel::AlwaysOnTop`, tooltip wi
 
 ## Control channel
 
-Socket path: `$XDG_RUNTIME_DIR/catcursor.sock` on Linux (`/tmp/catcursor-<uid>.sock` without it) or `\\.\pipe\catcursor` on Windows. A second instance finds the socket answering and exits; a socket nobody answers is replaced.
+Socket path: `$XDG_RUNTIME_DIR/catcursor.sock` on Linux (`/tmp/catcursor-<uid>.sock` without it) or `\\.\pipe\catcursor-<user>` on Windows. A second instance finds the socket answering and exits; a socket nobody answers is replaced.
 
 Line protocol, one command per connection:
 
@@ -230,14 +243,9 @@ Replies are `ok`, `ok state=… paused=… sound=… scale=…` for `status`, or
 
 `catcursor react …` never blocks the shell: hooks background it and discard errors if the overlay is not running. `catcursor hooks install` (`hooks.rs`) writes the hooks, embedded in the binary, and sources them from the bash, zsh and fish startup files. `catcursor config` and `hooks` do not use the socket.
 
-## Windows roadmap
+## Settings window
 
-1. Implement `platform/windows.rs` with `GetCursorPos` and button state (`GetAsyncKeyState`).
-2. Present with a layered window (`UpdateLayeredWindow`) or wgpu + `CompositeAlphaMode::PreMultiplied` if the adapter supports it.
-3. Hide cursor with `ShowCursor` / `SetSystemCursor`.
-4. Volume callback on the default render endpoint.
-5. Named-pipe IPC (already abstracted).
-6. Document and ship `Install-Module` / profile snippet for `CommandNotFoundAction`.
-7. Autostart: `HKCU\...\Run` or Startup folder.
-
-Until then the Windows module compiles and returns a clear "not implemented" error.
+`catcursor settings` (`settings_ui/`) is an egui window in its own process; the tray spawns it. It
+shares no state with the overlay: it edits the config file with `toml_edit`, so comments survive and
+the overlay's live reload applies the change, and it uses the control socket for status, pause and
+test reactions. Previews render with the same `ModelRenderer` as the overlay, off the UI thread.

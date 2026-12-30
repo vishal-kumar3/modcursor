@@ -40,6 +40,28 @@ pub enum SoundCue {
 }
 
 impl SoundCue {
+    pub const ALL: [SoundCue; 7] = [
+        SoundCue::Meow,
+        SoundCue::MeowSoft,
+        SoundCue::Purr,
+        SoundCue::Hiss,
+        SoundCue::Chirp,
+        SoundCue::Thump,
+        SoundCue::Wake,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Meow => "meow",
+            Self::MeowSoft => "meow_soft",
+            Self::Purr => "purr",
+            Self::Hiss => "hiss",
+            Self::Chirp => "chirp",
+            Self::Thump => "thump",
+            Self::Wake => "wake",
+        }
+    }
+
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "meow" => Self::Meow,
@@ -365,6 +387,50 @@ impl CatBrain {
             curl: 0.0,
             shake_pending: None,
             dragging: false,
+        }
+    }
+
+    /// The 2D pose `time` seconds into `state`, for showing an animation on its own.
+    pub fn preview(settings: &Settings, state: State, time: f32) -> Frame {
+        let mut brain = Self::new(1.0);
+        brain.settings = settings.clone();
+        brain.state = state;
+        brain.state_t = time;
+        brain.blink_t = 1.0;
+        brain.roll_v = 1.0;
+        let speed = match state {
+            State::Walk => settings.movement.run_speed * 0.6,
+            State::Run => settings.movement.run_speed * 1.5,
+            _ => 0.0,
+        };
+        let cadence = match state {
+            State::Walk | State::Run => (speed * TAU / 48.0).clamp(0.0, 14.0),
+            _ => 1.5,
+        };
+        brain.gait = time * cadence;
+        let pose = brain.pose(
+            &Input {
+                pointer_x: 40.0,
+                pointer_y: 0.0,
+                buttons: Buttons::default(),
+                scroll: 0.0,
+                dt: 0.0,
+                time,
+                replace_cursor: false,
+                events: Vec::new(),
+            },
+            speed,
+        );
+        Frame {
+            x: 0.0,
+            y: 0.0,
+            pose,
+            state,
+            sound: None,
+            paused: false,
+            aim: None,
+            strike: None,
+            ball: None,
         }
     }
 
