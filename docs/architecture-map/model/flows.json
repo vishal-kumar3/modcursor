@@ -1,0 +1,50 @@
+[
+  {"id": "startup", "title": "Daemon startup", "nodes": ["cli", "overlay", "platform", "ipc", "tray", "audio", "model"],
+    "steps": [
+      {"from": "cli", "to": "overlay.startup", "text": "overlay::run(opts)", "cite": "main.dispatch"},
+      {"from": "overlay.startup", "to": "platform.select", "text": "platform::open(backend)", "cite": "overlay.run"},
+      {"from": "overlay.startup", "to": "model", "text": "CatRenderer::load (model only with --model)", "cite": "overlay.renderer_impl"},
+      {"from": "overlay.startup", "to": "ipc.server", "text": "spawn_server(); refuse second instance", "cite": "ipc.spawn_server"},
+      {"from": "overlay.startup", "to": "tray", "text": "tray::spawn(tx)", "cite": "overlay.run"},
+      {"from": "overlay.startup", "to": "platform", "text": "hide pointer if --replace-cursor and not paused", "cite": "overlay.run"},
+      {"from": "overlay.startup", "to": "audio", "text": "Audio::new()", "cite": "overlay.run"}
+    ]},
+  {"id": "x11-frame", "title": "One X11 frame", "nodes": ["overlay", "platform", "core", "audio", "ext.x11"],
+    "steps": [
+      {"from": "overlay.x11loop", "to": "platform.x11", "text": "poll()", "cite": "overlay.x11_tick"},
+      {"from": "platform.x11", "to": "ext.x11", "text": "QueryPointer", "cite": "linux.x11_poll"},
+      {"from": "overlay.x11loop", "to": "overlay.events", "text": "drain_events()", "cite": "overlay.drain"},
+      {"from": "overlay.x11loop", "to": "core.brain", "text": "tick(Input) -> Frame", "cite": "brain.tick"},
+      {"from": "overlay.x11loop", "to": "audio", "text": "play(cue) if any", "cite": "overlay.x11_tick"},
+      {"from": "overlay.x11loop", "to": "core.draw", "text": "render -> Pixmap (or model renderer)", "cite": "overlay.renderer_impl"},
+      {"from": "overlay.x11loop", "to": "platform.x11", "text": "after_present: shape window", "cite": "linux.x11_shape"}
+    ]},
+  {"id": "gnome-frame", "title": "One GNOME Wayland frame", "nodes": ["overlay", "platform", "core", "gnome-ext"],
+    "steps": [
+      {"from": "overlay.gnomeloop", "to": "platform.gnome", "text": "poll()", "cite": "overlay.gnome_loop"},
+      {"from": "platform.gnome", "to": "gnome-ext", "text": "GetPointer", "cite": "linux.gnome_poll"},
+      {"from": "overlay.gnomeloop", "to": "core.brain", "text": "tick(Input) -> Frame", "cite": "brain.tick"},
+      {"from": "overlay.gnomeloop", "to": "platform.gnome", "text": "set_cursor_hidden(replace && !paused)", "cite": "overlay.gnome_loop"},
+      {"from": "overlay.gnomeloop", "to": "core.draw", "text": "render -> Pixmap -> PNG", "cite": "overlay.gnome_loop"},
+      {"from": "platform.gnome", "to": "gnome-ext", "text": "Present(x, y, png)", "cite": "linux.gnome_present"}
+    ]},
+  {"id": "command-not-found", "title": "Unknown shell command to hiss", "nodes": ["shell-hooks", "cli", "ipc", "overlay", "core"],
+    "steps": [
+      {"from": "ext.shell", "to": "shell-hooks", "text": "command-not-found handler", "cite": "hook.bash"},
+      {"from": "shell-hooks", "to": "cli", "text": "catcursor react command-not-found &", "cite": "hook.bash"},
+      {"from": "ipc.client", "to": "ipc.server", "text": "'react command-not-found'", "cite": "ipc.client_send"},
+      {"from": "ipc.server", "to": "overlay.events", "text": "IpcRequest over channel", "cite": "ipc.serve"},
+      {"from": "overlay.events", "to": "ipc.protocol", "text": "parse_line -> React", "cite": "ipc.parse_line"},
+      {"from": "overlay.events", "to": "core.brain", "text": "tick enters Hiss and unpauses", "cite": "brain.apply_event"}
+    ]},
+  {"id": "pointer-restore", "title": "Pointer restoration", "nodes": ["overlay", "platform", "gnome-ext"],
+    "steps": [
+      {"from": "overlay", "to": "platform", "text": "pause: set_cursor_hidden(false) on the next tick", "cite": ["overlay.x11_tick", "overlay.gnome_loop"]},
+      {"from": "overlay", "to": "platform", "text": "quit: set_cursor_hidden(false) before leaving the loop", "cite": ["overlay.x11_tick", "overlay.gnome_loop"]},
+      {"from": "overlay", "to": "platform", "text": "render error: restore, then return the error", "cite": "overlay.gnome_render_error"},
+      {"from": "platform.x11", "to": "ext.x11", "text": "X11: XFixesShowCursor", "cite": "linux.x11_cursor"},
+      {"from": "platform.gnome", "to": "gnome-ext", "text": "GNOME: SetCursorHidden(false)", "cite": "linux.gnome_cursor"},
+      {"from": "gnome-ext", "to": "gnome-ext", "text": "Killed daemon: bus name vanishes, extension restores", "cite": ["gnome45.watch", "gnome43.watch", "e2e.gnome_kill"]},
+      {"from": "ext.x11", "to": "ext.x11", "text": "Killed daemon on X11: pointer returns (verified by test)", "cite": "e2e.x11_pointer"}
+    ]}
+]

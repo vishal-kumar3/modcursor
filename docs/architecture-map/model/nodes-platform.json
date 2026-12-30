@@ -1,0 +1,185 @@
+[
+  {
+    "id": "platform", "name": "Platform layer", "kind": "component", "parent": null, "col": 2, "row": 2,
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "libraries": ["x11rb", "zbus"],
+    "summary": {"text": "The Platform trait and its backends answer OS questions: pointer, cursor visibility, presentation and volume changes.", "cite": "platform.trait"},
+    "responsibility": [{"text": "Keep OS code behind one trait.", "cite": ["platform.trait", "doc.core_rule"]}],
+    "api": [{"text": "poll, set_cursor_hidden, after_present, take_volume_changed, info; present_png, hide_overlay, uses_shell_overlay have defaults.", "cite": "platform.trait"}],
+    "state": [{"text": "PointerSample (x, y, buttons, scroll) and SessionInfo (backend, detail).", "cite": ["platform.sample", "platform.info"]}],
+    "flow": [{"text": "platform::open dispatches to the Linux or Windows module.", "cite": "platform.open"}],
+    "failures": [
+      {"text": "Unsupported operating systems bail.", "cite": "platform.open"},
+      {"text": "Each Linux backend ignores a set_cursor_hidden call that matches its recorded state.", "cite": ["linux.x11_cursor", "linux.gnome_cursor"]}
+    ],
+    "tests": [{"text": "Pointer restore after pause, quit and SIGKILL.", "cite": ["e2e.x11_pointer", "e2e.gnome_kill"]}]
+  },
+  {
+    "id": "platform.select", "name": "Backend selection", "kind": "component", "parent": "platform",
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "summary": {"text": "Picks GNOME or X11 from --backend and the session environment.", "cite": "linux.open"},
+    "inputs": [{"text": "--backend, XDG_SESSION_TYPE, WAYLAND_DISPLAY, XDG_CURRENT_DESKTOP, XDG_SESSION_DESKTOP, DISPLAY.", "cite": ["linux.open", "linux.is_gnome"]}],
+    "flow": [
+      {"text": "'gnome', or auto on GNOME Wayland: connect to the extension.", "cite": "linux.open"},
+      {"text": "Else 'x11' or DISPLAY set: connect X11 (XWayland on other compositors).", "cite": "linux.open"}
+    ],
+    "failures": [
+      {"text": "Wayland without a working overlay fails with guidance.", "cite": "linux.wayland_fail"},
+      {"text": "A missing extension is an error on GNOME Wayland; there is no X11 fallback on that path.", "cite": ["linux.open", "linux.gnome_connect"]}
+    ],
+    "rationale": [{"text": "KDE and wlroots are best-effort through XWayland.", "cite": "doc.sessions"}],
+    "tests": []
+  },
+  {
+    "id": "platform.x11", "name": "X11 backend", "kind": "component", "parent": "platform",
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "libraries": ["x11rb", "XInput2", "XFixes", "XShape"],
+    "summary": {"text": "Reads the pointer, hides the cursor and shapes the overlay window over X11.", "cite": ["linux.x11_struct", "linux.x11_connect"]},
+    "responsibility": [{"text": "Platform implementation for X11 and XWayland.", "cite": ["linux.x11_poll", "linux.x11_cursor", "linux.x11_shape"]}],
+    "state": [{"text": "Connection, root window, cursor-hidden flag, shared buttons and scroll, VolumeWatch.", "cite": "linux.x11_struct"}],
+    "execution": [{"text": "A second X connection on its own thread receives XI2 raw button events into Arc<Mutex>.", "cite": "linux.spawn_xi2"}],
+    "flow": [
+      {"text": "Connect, start XI2 thread, probe the pointer, start volume watching.", "cite": "linux.x11_connect"},
+      {"text": "poll: QueryPointer, take accumulated scroll, copy buttons.", "cite": "linux.x11_poll"},
+      {"text": "after_present: bounding shape from pixels with alpha >= 24; empty input shape.", "cite": ["linux.x11_shape", "linux.alpha_rects"]}
+    ],
+    "internals": [{"text": "Buttons 4-7 are scroll; 1/2/3 are left/middle/right.", "cite": "linux.apply_button"}],
+    "dependencies": [{"name": "x11rb", "text": "Pure Rust X11 protocol with XFixes, Shape and XInput.", "cite": "bin.manifest"}],
+    "failures": [
+      {"text": "Missing XInput2 disables click and scroll reactions with a message; the cat still follows.", "cite": "linux.spawn_xi2"},
+      {"text": "Cursor and shape requests are checked and returned as errors.", "cite": ["linux.x11_cursor", "linux.x11_shape"]}
+    ],
+    "rationale": [{"text": "XShape gives transparency with or without a compositor.", "cite": "doc.present"}],
+    "tests": [{"text": "Clicks pass through and are seen via XI2; pointer returns after SIGKILL.", "cite": ["e2e.x11_input", "e2e.x11_pointer"]}]
+  },
+  {
+    "id": "platform.gnome", "name": "GNOME D-Bus client", "kind": "component", "parent": "platform",
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "libraries": ["zbus"],
+    "summary": {"text": "Platform implementation that delegates pointer, drawing and cursor to the Shell extension.", "cite": ["linux.gnome_struct", "linux.gnome_proxy"]},
+    "responsibility": [{"text": "Call org.catcursor.Gnome: Ping, GetPointer, Present, Hide, SetCursorHidden.", "cite": ["linux.gnome_connect", "linux.gnome_poll", "linux.gnome_present", "linux.gnome_hide", "linux.gnome_cursor"]}],
+    "state": [{"text": "Session bus connection, hidden and shown flags, VolumeWatch.", "cite": "linux.gnome_struct"}],
+    "execution": [{"text": "Blocking zbus calls on the main thread; a proxy is created per call.", "cite": ["linux.gnome_proxy", "linux.gnome_poll"]}],
+    "dependencies": [{"name": "zbus", "text": "Session D-Bus client.", "cite": "linux.gnome_connect"}],
+    "failures": [{"text": "A failed Ping at start explains how to enable the extension.", "cite": "linux.gnome_connect"}],
+    "tests": [{"text": "Daemon connects and drives a real Shell.", "cite": "e2e.gnome_checks"}]
+  },
+  {
+    "id": "platform.volume", "name": "Volume watcher", "kind": "component", "parent": "platform",
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "libraries": ["pactl"],
+    "summary": {"text": "Watches `pactl subscribe` and flags real default-sink volume or mute changes.", "cite": "linux.watch_volume"},
+    "api": [{"text": "VolumeWatch::start() and take(), used by both Linux backends.", "cite": ["linux.volume_watch", "linux.x11_connect", "linux.gnome_connect"]}],
+    "execution": [{"text": "Own thread; communicates through an AtomicBool.", "cite": "linux.volume_watch"}],
+    "flow": [
+      {"text": "Ignore anything but sink change events.", "cite": "linux.is_sink_change"},
+      {"text": "Compare current volume and mute with the last value before flagging.", "cite": ["linux.watch_volume", "linux.sink_volume"]}
+    ],
+    "failures": [{"text": "If pactl is missing or exits, volume reactions are disabled with a message.", "cite": ["linux.volume_watch", "linux.watch_volume"]}],
+    "rationale": [{"text": "Shelling out works with PulseAudio and PipeWire-Pulse without linking libpulse.", "cite": "doc.pactl"}],
+    "tests": [{"text": "Sink-input events are ignored; volume and mute changes meow.", "cite": ["linux.test_sink", "e2e.volume"]}]
+  },
+  {
+    "id": "platform.windows", "name": "Windows stub", "kind": "component", "parent": "platform",
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["windows"], "linuxOnly": false,
+    "summary": {"text": "Compiles, but pointer and cursor calls return 'not implemented'.", "cite": "windows.stub"},
+    "failures": [{"text": "poll and set_cursor_hidden bail with a message.", "cite": "windows.stub"}],
+    "rationale": [{"text": "Planned implementation is recorded in the roadmap.", "cite": "doc.windows"}],
+    "tests": []
+  },
+  {
+    "id": "tray", "name": "Tray menu", "kind": "component", "parent": null, "col": 1, "row": 2,
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "libraries": ["ksni"],
+    "summary": {"text": "StatusNotifierItem with Pause/resume, Toggle sound and Quit.", "cite": "tray.menu"},
+    "responsibility": [{"text": "Offer menu control without a GTK loop.", "cite": ["tray.spawn", "doc.tray"]}],
+    "outputs": [{"text": "Sends 'toggle', 'sound-toggle' or 'quit' over an mpsc channel.", "cite": ["tray.item", "tray.menu"]}],
+    "execution": [{"text": "Registered from a spawned thread; ksni runs the service on its own thread.", "cite": "tray.spawn"}],
+    "internals": [{"text": "The icon is rendered by the core and converted to straight-alpha ARGB.", "cite": "tray.new"}],
+    "dependencies": [{"name": "ksni", "text": "StatusNotifier over D-Bus.", "cite": "doc.tray"}],
+    "failures": [
+      {"text": "Without a tray host it logs a message; the CLI still works.", "cite": "tray.spawn"},
+      {"text": "No-op on non-Linux.", "cite": "tray.spawn"}
+    ],
+    "tests": [{"text": "A stand-in tray host clicks each menu item.", "cite": ["e2e.tray", "e2e.tray_host"]}]
+  },
+  {
+    "id": "audio", "name": "Audio output", "kind": "component", "parent": null, "col": 3, "row": 2,
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "libraries": ["rodio"],
+    "summary": {"text": "Plays the core's synthesised WAV cues.", "cite": "audio.play"},
+    "api": [{"text": "Audio::new() and play(SoundCue).", "cite": ["audio.new", "audio.play"]}],
+    "responsibility": [{"text": "Own the output stream; play each cue in a detached sink.", "cite": ["audio.struct", "audio.play"]}],
+    "inputs": [{"text": "SoundCue from the Frame.", "cite": ["audio.play", "overlay.x11_tick"]}],
+    "dependencies": [{"name": "rodio", "text": "WAV decoding and playback.", "cite": "audio.play"}],
+    "failures": [
+      {"text": "No output device: a message is printed and the cat continues muted.", "cite": "audio.new"},
+      {"text": "Per-cue sink or decode errors are ignored without a message.", "cite": "audio.play"}
+    ],
+    "tests": []
+  },
+  {
+    "id": "autostart", "name": "Autostart", "kind": "component", "parent": null, "col": 0, "row": 2,
+    "crate": "catcursor", "boundary": "client", "platforms": ["linux"], "linuxOnly": true,
+    "summary": {"text": "Writes or removes an XDG autostart desktop entry.", "cite": "autostart.set"},
+    "responsibility": [{"text": "Start '<current exe> run' at login.", "cite": "autostart.set"}],
+    "inputs": [{"text": "enable or disable; XDG_CONFIG_HOME or HOME.", "cite": ["autostart.set", "autostart.dir"]}],
+    "outputs": [{"text": "catcursor.desktop in the autostart directory.", "cite": "autostart.set"}],
+    "failures": [{"text": "Missing HOME, write errors and non-Linux platforms are reported as errors.", "cite": ["autostart.set", "autostart.dir"]}],
+    "tests": [{"text": "Enable writes the entry and disable removes it.", "cite": "e2e.x11_autostart"}]
+  },
+  {
+    "id": "model", "name": "3D model renderer", "kind": "component", "parent": null, "col": 4, "row": 1,
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "libraries": ["wgpu", "gltf", "glam", "pollster", "bytemuck", "serde_json", "png"],
+    "summary": {"text": "Optional --model path: loads a GLB package, animates it and renders offscreen into the same pixmap boundary as the 2D cat.", "cite": ["model.render", "overlay.renderer_impl"]},
+    "responsibility": [{"text": "Turn a Frame into a Pixmap using a 3D asset.", "cite": "model.render"}],
+    "scope": [{"text": "The model module is compiled only on Linux.", "cite": "main.modules"}],
+    "api": [{"text": "ModelRenderer::load(id) and render(frame, scale, dt).", "cite": ["model.load", "model.render"]}],
+    "state": [{"text": "Model, GPU, current clip and state, clip time, cross-fade pose.", "cite": "model.struct"}],
+    "flow": [
+      {"text": "Validate the id and locate the package.", "cite": ["model.load", "model.directory"]},
+      {"text": "Load and validate the asset, then initialise the GPU.", "cite": ["asset.load", "model.from_model"]},
+      {"text": "Per frame: pick the clip, sample, add procedural motion, cross-fade 0.18 s, render and read back.", "cite": "model.render"}
+    ],
+    "failures": [{"text": "Missing asset, unsupported model or no GPU is fatal; there is no 2D fallback.", "cite": ["doc.model", "e2e.model_errors"]}],
+    "rationale": [{"text": "Headless rendering leaves the platform interface, shape mask, extension and D-Bus contract unchanged.", "cite": "doc.model"}],
+    "tests": [{"text": "Model failure cases keep the pointer visible.", "cite": "e2e.model_errors"}, {"text": "GPU frame test (ignored by default).", "cite": "model.test_frames"}]
+  },
+  {
+    "id": "model.asset", "name": "asset: package loader", "kind": "component", "parent": "model",
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "libraries": ["gltf", "serde_json", "png"],
+    "summary": {"text": "Reads manifest.json and an embedded GLB into a validated Model.", "cite": "asset.load"},
+    "api": [{"text": "asset::load(dir) -> Result<Model>.", "cite": "asset.load"}],
+    "state": [{"text": "Model holds nodes, meshes, clips, texture, scale and the state-to-clip map.", "cite": "asset.model"}],
+    "internals": [
+      {"text": "Manifest version 1, matching id, plain filenames, scale 0.25-4.0.", "cite": "asset.validate_manifest"},
+      {"text": "Rejects skins, required extensions, external URIs and node morph weights; GLB capped at 8 MiB.", "cite": ["asset.validate_document", "asset.load"]},
+      {"text": "States without a direct clip follow manifest fallbacks; cycles are rejected.", "cite": ["asset.resolve", "asset.manifest_file"]}
+    ],
+    "failures": [{"text": "Errors name the offending file.", "cite": ["asset.load", "asset.validate_manifest"]}],
+    "tests": [{"text": "Shipped package, fallback resolution and skin rejection.", "cite": ["asset.test_package", "asset.test_fallback", "asset.test_skin"]}]
+  },
+  {
+    "id": "model.anim", "name": "anim: pose sampling", "kind": "component", "parent": "model",
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "libraries": ["glam"],
+    "summary": {"text": "Samples keyframes, adds per-state procedural motion, blends and builds world matrices.", "cite": ["anim.sample", "anim.motion"]},
+    "api": [{"text": "sample, apply_frame_motion, blend, world_matrices.", "cite": ["anim.sample", "anim.motion", "anim.blend", "anim.world"]}],
+    "responsibility": [{"text": "Give each brain state a distinct motion on top of the three authored clips.", "cite": ["anim.motion", "doc.model"]}],
+    "tests": [{"text": "Sampling and every-state motion.", "cite": ["anim.test_sample", "anim.test_states"]}]
+  },
+  {
+    "id": "model.gpu", "name": "gpu: offscreen wgpu", "kind": "component", "parent": "model",
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "libraries": ["wgpu", "pollster", "bytemuck"],
+    "summary": {"text": "Headless Vulkan/GL pipeline with texture readback; no surface or swapchain.", "cite": ["gpu.new", "gpu.render"]},
+    "api": [{"text": "Gpu::new(texture) and render(vertices, indices, size) -> Pixmap.", "cite": ["gpu.new", "gpu.render"]}],
+    "state": [{"text": "Device, queue, pipeline, bind group, sized target and first error.", "cite": "gpu.struct"}],
+    "internals": [{"text": "WGSL shader is compiled into the binary.", "cite": ["gpu.shader", "gpu.new"]}],
+    "execution": [{"text": "Blocks the main thread for GPU work, with 2 s waits for readback.", "cite": "gpu.render"}],
+    "failures": [{"text": "Device loss, uncaptured errors and timeouts become render errors.", "cite": ["gpu.new", "gpu.check_error", "gpu.render"]}],
+    "tests": [{"text": "Headless clear and readback.", "cite": "gpu.test_clear"}]
+  }
+]

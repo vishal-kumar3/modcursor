@@ -4,13 +4,48 @@ use crate::ipc::{self, IpcRequest};
 use crate::platform::{self, Platform};
 use crate::tray;
 use anyhow::{Context, Result};
-use catcursor_core::{render, CatBrain, ExternalEvent, Input, CANVAS};
+use catcursor_core::{brain::FOLLOW_OFFSET, render, CatBrain, ExternalEvent, Frame, Input, CANVAS};
 use std::collections::HashSet;
 use std::fmt::Display;
 use std::num::NonZeroU32;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
+
+/// How the window is placed: its centre relative to the frame, and the way a 3D cat looks.
+#[derive(Clone, Copy, Debug, Default)]
+struct Placement {
+    dx: f32,
+    dy: f32,
+    faces_left: Option<bool>,
+}
+
+/// Put the beak target on the pointer: `peck` is the canvas point (facing right) the beak
+/// strikes at the peak of a left click. The cat sits to the right of the pointer looking left
+/// at it, or mirrored where the window would leave `screen` (left, right) on that side.
+fn model_placement(
+    frame: &Frame,
+    scale: f32,
+    peck: (f32, f32),
+    replace_cursor: bool,
+    screen: Option<(f32, f32)>,
+) -> Placement {
+    // With the pointer hidden the cat stands in for it, so it stays on the hotspot.
+    if replace_cursor {
+        return Placement::default();
+    }
+    let centre = CANVAS as f32 / 2.0;
+    // `frame` trails `pointer + FOLLOW_OFFSET`; undo that and keep the lag.
+    let follow = (FOLLOW_OFFSET.0 * scale, FOLLOW_OFFSET.1 * scale);
+    let reach = (peck.0 - centre) * scale;
+    let faces_left =
+        screen.is_none_or(|(_, right)| frame.x - follow.0 + reach + centre * scale <= right);
+    Placement {
+        dx: if faces_left { reach } else { -reach } - follow.0,
+        dy: (centre - peck.1) * scale - follow.1,
+        faces_left: Some(faces_left),
+    }
+}
 
 enum CatRenderer {
     Vector,
@@ -38,11 +73,37 @@ impl CatRenderer {
         }
     }
 
-    fn render(&mut self, frame: &catcursor_core::Frame, scale: f32, dt: f32) -> Result<Pixmap> {
+    /// The 2D cat keeps its own follow offset; only the 3D model is aimed at the pointer.
+    fn placement(
+        &self,
+        frame: &Frame,
+        scale: f32,
+        replace_cursor: bool,
+        screen: Option<(f32, f32)>,
+    ) -> Placement {
+        match self {
+            Self::Vector => Placement::default(),
+            #[cfg(target_os = "linux")]
+            Self::Model(model) => {
+                model_placement(frame, scale, model.peck_point(), replace_cursor, screen)
+            }
+        }
+    }
+
+    fn render(
+        &mut self,
+        frame: &Frame,
+        scale: f32,
+        dt: f32,
+        placement: Placement,
+    ) -> Result<Pixmap> {
         match self {
             Self::Vector => Ok(render(frame, scale)),
             #[cfg(target_os = "linux")]
-            Self::Model(model) => model.render(frame, scale, dt),
+            Self::Model(model) => {
+                model.face_pointer(placement.faces_left);
+                model.render(frame, scale, dt)
+            }
         }
     }
 }
@@ -117,12 +178,26 @@ fn gnome_loop(
         let now = Instant::now();
         let dt = now.duration_since(last).as_secs_f32();
         last = now;
-        let sample = platform.poll()?;
+        let sample = match platform.poll() {
+            Ok(sample) => sample,
+            Err(err) => {
+                warnings.check("hiding the cat", platform.hide_overlay());
+                warnings.check(
+                    "restoring the system pointer",
+                    platform.set_cursor_hidden(false),
+                );
+                return Err(err);
+            }
+        };
         let mut events = drain_events(&ipc_rx, &tray_rx, brain);
         // A volume change must not wake a paused cat.
         if platform.take_volume_changed() && !brain.paused() {
             events.push(ExternalEvent::React("volume".into()));
         }
+        if platform.take_typed() && !brain.paused() {
+            events.push(ExternalEvent::React("typing".into()));
+        }
+        warnings.check("reading typing and scroll input", platform.check_input());
         let frame = brain.tick(&Input {
             pointer_x: sample.x,
             pointer_y: sample.y,
@@ -148,7 +223,9 @@ fn gnome_loop(
         if frame.paused {
             warnings.check("hiding the cat", platform.hide_overlay());
         } else {
-            let pixmap = match renderer.render(&frame, brain.scale, dt) {
+            // The shell reports no screen size, so the model cannot swap sides at its edges.
+            let placement = renderer.placement(&frame, brain.scale, opts.replace_cursor, None);
+            let pixmap = match renderer.render(&frame, brain.scale, dt, placement) {
                 Ok(pixmap) => pixmap,
                 Err(err) => {
                     warnings.check("hiding the cat", platform.hide_overlay());
@@ -161,7 +238,11 @@ fn gnome_loop(
             };
             let png = pixmap.encode_png().context("encode png")?;
             let size = pixmap.width() as i32;
-            platform.present_png(frame.x as i32 - size / 2, frame.y as i32 - size / 2, &png)?;
+            platform.present_png(
+                (frame.x + placement.dx).round() as i32 - size / 2,
+                (frame.y + placement.dy).round() as i32 - size / 2,
+                &png,
+            )?;
         }
         let sleep = if frame.paused || frame.state == catcursor_core::State::Sleep {
             Duration::from_millis(80)
@@ -278,6 +359,9 @@ fn x11_loop(
             if self.platform.take_volume_changed() && !self.brain.paused() {
                 events.push(ExternalEvent::React("volume".into()));
             }
+            if self.platform.take_typed() && !self.brain.paused() {
+                events.push(ExternalEvent::React("typing".into()));
+            }
             let frame = self.brain.tick(&Input {
                 pointer_x: sample.x,
                 pointer_y: sample.y,
@@ -307,7 +391,23 @@ fn x11_loop(
             if frame.paused {
                 window.set_visible(false);
             } else {
-                let pixmap = match self.renderer.render(&frame, self.brain.scale, dt) {
+                let screen = event_loop
+                    .available_monitors()
+                    .map(|m| {
+                        let left = m.position().x as f32;
+                        (left, left + m.size().width as f32)
+                    })
+                    .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
+                let placement = self.renderer.placement(
+                    &frame,
+                    self.brain.scale,
+                    self.opts.replace_cursor,
+                    screen,
+                );
+                let pixmap = match self
+                    .renderer
+                    .render(&frame, self.brain.scale, dt, placement)
+                {
                     Ok(pixmap) => pixmap,
                     Err(err) => {
                         self.warnings.check(
@@ -325,8 +425,8 @@ fn x11_loop(
                 let h = pixmap.height();
                 let _ = window.request_inner_size(PhysicalSize::new(w, h));
                 window.set_outer_position(PhysicalPosition::new(
-                    frame.x as i32 - w as i32 / 2,
-                    frame.y as i32 - h as i32 / 2,
+                    (frame.x + placement.dx).round() as i32 - w as i32 / 2,
+                    (frame.y + placement.dy).round() as i32 - h as i32 / 2,
                 ));
                 if let Some(surface) = self.surface.as_mut() {
                     let drawn = surface
@@ -450,6 +550,51 @@ fn drain_events(
         }
     }
     events
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Move the pointer to `to`, let the cat settle, and return where on screen the beak
+    /// target of the placed window is, and whether the cat looks left.
+    fn settled_beak(brain: &mut CatBrain, to: (f32, f32), peck: (f32, f32)) -> (f32, f32, bool) {
+        let mut frame = None;
+        for i in 0..200 {
+            frame = Some(brain.tick(&Input {
+                pointer_x: to.0,
+                pointer_y: to.1,
+                buttons: Default::default(),
+                scroll: 0.0,
+                dt: 0.016,
+                time: i as f32 * 0.016,
+                replace_cursor: false,
+                events: Vec::new(),
+            }));
+        }
+        let frame = frame.unwrap();
+        let place = model_placement(&frame, brain.scale, peck, false, Some((0.0, 2000.0)));
+        let left = place.faces_left.unwrap();
+        let x = if left { CANVAS as f32 - peck.0 } else { peck.0 };
+        let half = CANVAS as f32 / 2.0;
+        (
+            frame.x + place.dx + (x - half) * brain.scale,
+            frame.y + place.dy + (peck.1 - half) * brain.scale,
+            left,
+        )
+    }
+
+    #[test]
+    fn model_beak_target_is_on_the_pointer_from_either_side() {
+        let mut brain = CatBrain::new(2.0);
+        let peck = (120.0, 130.0);
+        // Room on the right: sit there looking left. No room: mirror.
+        for (to, faces_left) in [((500.0, 300.0), true), ((1990.0, 700.0), false)] {
+            let (x, y, left) = settled_beak(&mut brain, to, peck);
+            assert_eq!(left, faces_left);
+            assert!((x - to.0).abs() < 1.0 && (y - to.1).abs() < 1.0, "{x},{y}");
+        }
+    }
 }
 
 /// Report each distinct overlay failure once instead of once per frame.

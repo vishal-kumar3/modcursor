@@ -14,6 +14,8 @@ Modifications:
 The model and animations may be used, adapted, and redistributed under CC BY 4.0.
 This packaged copy is exported as model.glb. Catcursor-specific manifest metadata and
 preview artwork do not change the underlying model license.
+The source animation generator restores the original node rest transforms and authors
+additional catcursor behavior clips (including sitting, sleeping, waking, and gestures).
 
 The complete license text is available at:
 https://creativecommons.org/licenses/by/4.0/legalcode

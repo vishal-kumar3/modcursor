@@ -1,0 +1,112 @@
+[
+  {
+    "id": "gnome-ext", "name": "GNOME Shell extensions", "kind": "extension", "parent": null, "col": 2, "row": 3,
+    "crate": null, "boundary": "gnome-shell", "platforms": ["linux"], "linuxOnly": true,
+    "libraries": ["Clutter", "Cogl", "Gio", "St", "Meta"],
+    "summary": {"text": "Runs inside GNOME Shell: exports org.catcursor.Gnome, draws the cat, reads the pointer and hides the cursor.", "cite": ["gnome45.enable", "gnome43.enable", "doc.gnome"]},
+    "responsibility": [{"text": "Provide what a Wayland client cannot: global pointer and a click-through top layer.", "cite": "doc.gnome"}],
+    "api": [{"text": "Ping, GetPointer -> (i,i,u,d), Present(i,i,ay), Hide, SetCursorHidden(b).", "cite": ["gnome45.iface", "gnome43.iface"]}],
+    "scope": [{"text": "Two trees with the same D-Bus interface; behaviour changes belong in both.", "cite": "doc.gnome_rule"}],
+    "failures": [
+      {"text": "disable() and a vanished daemon bus name hide the cat and restore the cursor.", "cite": ["gnome45.disable", "gnome45.watch", "gnome43.disable", "gnome43.watch"]},
+      {"text": "Scrolling over application windows may not reach the cat.", "cite": "doc.limits"}
+    ],
+    "tests": [{"text": "Loaded in real Shell 43, 46 and 48 containers.", "cite": ["e2e.gnome_runner", "e2e.gnome_checks"]}]
+  },
+  {
+    "id": "gnome-ext.45", "name": "gnome/45 (ESM)", "kind": "extension", "parent": "gnome-ext",
+    "crate": null, "boundary": "gnome-shell", "platforms": ["linux"], "linuxOnly": true,
+    "summary": {"text": "ES module extension for Shell 45+.", "cite": ["gnome45.enable", "gnome45.metadata"]},
+    "state": [{"text": "Actor, image content, button mask, scroll accumulator, hidden flag, watched client.", "cite": ["gnome45.enable", "gnome45.watch"]}],
+    "internals": [
+      {"text": "OverlayService starts watching the caller on Present and SetCursorHidden.", "cite": "gnome45.service"},
+      {"text": "Uses counted cursor inhibitors when available, else a 250 ms re-hide timer.", "cite": "gnome45.cursor"},
+      {"text": "Passes a Cogl context to set_data from Shell 48.", "cite": "gnome45.present"}
+    ],
+    "flow": [
+      {"text": "enable: add top chrome actor, capture button and scroll events, export D-Bus, own the name.", "cite": "gnome45.enable"},
+      {"text": "GetPointer merges modifier masks with captured buttons and clears scroll.", "cite": "gnome45.get_pointer"},
+      {"text": "Present decodes PNG and positions the actor.", "cite": "gnome45.present"}
+    ],
+    "failures": [{"text": "Present failures are logged in the Shell and not returned to the daemon.", "cite": ["gnome45.present", "gnome45.service"]}],
+    "tests": [{"text": "Run with variants 46 and 48.", "cite": "e2e.gnome_runner"}]
+  },
+  {
+    "id": "gnome-ext.43", "name": "gnome/43 (legacy imports)", "kind": "extension", "parent": "gnome-ext",
+    "crate": null, "boundary": "gnome-shell", "platforms": ["linux"], "linuxOnly": true,
+    "summary": {"text": "imports.* extension for Shell 42-44 (Debian 12).", "cite": ["gnome43.enable", "gnome43.metadata"]},
+    "internals": [
+      {"text": "Draws with Clutter.Image.", "cite": ["gnome43.enable", "gnome43.present"]},
+      {"text": "Hides with set_pointer_visible(false), reapplied every 250 ms.", "cite": "gnome43.cursor"},
+      {"text": "OverlayService starts watching the caller on Present and SetCursorHidden.", "cite": "gnome43.service"}
+    ],
+    "flow": [
+      {"text": "enable: actor, event capture, D-Bus export and name ownership.", "cite": "gnome43.enable"},
+      {"text": "GetPointer via global.get_pointer().", "cite": "gnome43.get_pointer"}
+    ],
+    "failures": [{"text": "Present failures are logged in the Shell and not returned to the daemon.", "cite": ["gnome43.present", "gnome43.service"]}],
+    "tests": [{"text": "Run with variant 43.", "cite": "e2e.gnome_runner"}]
+  },
+  {
+    "id": "shell-hooks", "name": "Shell hooks", "kind": "script", "parent": null, "col": 0, "row": 0,
+    "crate": null, "boundary": "shell", "platforms": ["linux"], "linuxOnly": true,
+    "libraries": ["bash", "zsh", "fish"],
+    "summary": {"text": "Opt-in bash, zsh and fish hooks that report unknown commands and optional nonzero exits.", "cite": ["hook.bash", "hook.zsh", "hook.fish"]},
+    "responsibility": [{"text": "Run 'catcursor react …' in the background and keep the shell's existing handler behaviour.", "cite": ["hook.bash", "hook.zsh", "hook.fish"]}],
+    "inputs": [{"text": "Command-not-found handler calls; CATCURSOR_HOOK_EXIT=1 for exit status.", "cite": ["hook.bash", "hook.bash_exit"]}],
+    "failures": [{"text": "Output and errors of the react call are discarded, so a stopped daemon is silent.", "cite": ["hook.bash", "hook.zsh", "hook.fish"]}],
+    "tests": [{"text": "Each shell reacts and still prints its usual error.", "cite": ["e2e.hooks", "e2e.pty"]}]
+  },
+  {
+    "id": "packaging", "name": "Build, package, install", "kind": "script", "parent": null, "col": 4, "row": 3,
+    "crate": null, "boundary": "install", "platforms": ["linux"], "linuxOnly": true,
+    "summary": {"text": "Builds the .deb or installs from source, shipping the binary, hooks, extensions, desktop entry and model.", "cite": ["pkg.build", "install.ext"]},
+    "responsibility": [{"text": "Deliver runtime files and declare runtime libraries.", "cite": ["pkg.build", "pkg.control"]}],
+    "inputs": [{"text": "Workspace members catcursor-core and catcursor.", "cite": "workspace.manifest"}],
+    "outputs": [{"text": "dist/catcursor_<version>_<arch>.deb and SHA256SUMS.", "cite": "pkg.checksums"}],
+    "internals": [
+      {"text": "build-deb rebuilds with --locked when cargo exists.", "cite": "pkg.build"},
+      {"text": "install.sh builds only if the release binary is missing.", "cite": "install.build"},
+      {"text": "install.sh picks gnome/43 below Shell 45, otherwise gnome/45.", "cite": "install.ext"},
+      {"text": "The desktop entry runs 'catcursor run'.", "cite": "desktop.entry"}
+    ],
+    "dependencies": [{"name": "libx11, libxi, libxfixes, ALSA …", "text": "X11 libraries are loaded at run time, so Depends must list them.", "cite": ["pkg.control", "doc.x11libs"]}],
+    "failures": [{"text": "install.sh reports a missing cargo and exits.", "cite": "install.build"}],
+    "tests": [{"text": "The e2e runners install the built package.", "cite": ["e2e.run", "e2e.gnome_runner"]}]
+  },
+  {
+    "id": "ext.shell", "name": "User shell", "kind": "external", "parent": null, "col": -1, "row": 0,
+    "crate": null, "boundary": "shell", "platforms": ["linux"], "linuxOnly": true,
+    "summary": {"text": "bash, zsh or fish sourcing a hook.", "cite": "cli.shell_help"}, "tests": []
+  },
+  {
+    "id": "ext.x11", "name": "X server / XWayland", "kind": "external", "parent": null, "col": 1, "row": 3,
+    "crate": null, "boundary": "external", "platforms": ["linux"], "linuxOnly": true,
+    "summary": {"text": "Pointer, raw button events, cursor visibility and window shapes.", "cite": ["linux.x11_connect", "linux.x11_shape"]}, "tests": []
+  },
+  {
+    "id": "ext.tray-host", "name": "StatusNotifier host", "kind": "external", "parent": null, "col": 0, "row": 3,
+    "crate": null, "boundary": "external", "platforms": ["linux"], "linuxOnly": true,
+    "summary": {"text": "Desktop panel that shows the tray menu.", "cite": "tray.spawn"}, "tests": []
+  },
+  {
+    "id": "ext.pulse", "name": "PulseAudio / PipeWire-Pulse", "kind": "external", "parent": null, "col": 3, "row": 3,
+    "crate": null, "boundary": "external", "platforms": ["linux"], "linuxOnly": true,
+    "summary": {"text": "Sound server observed through pactl.", "cite": ["linux.watch_volume", "doc.pactl"]}, "tests": []
+  },
+  {
+    "id": "ext.audio-device", "name": "Audio output device", "kind": "external", "parent": null, "col": 4, "row": 2,
+    "crate": null, "boundary": "external", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "summary": {"text": "Default output opened by rodio.", "cite": "audio.new"}, "tests": []
+  },
+  {
+    "id": "ext.gpu", "name": "GPU (Vulkan / GL)", "kind": "external", "parent": null, "col": 5, "row": 1,
+    "crate": null, "boundary": "external", "platforms": ["linux"], "linuxOnly": true,
+    "summary": {"text": "Hardware or software adapter used only with --model.", "cite": "gpu.new"}, "tests": []
+  },
+  {
+    "id": "ext.filesystem", "name": "Filesystem", "kind": "external", "parent": null, "col": 5, "row": 2,
+    "crate": null, "boundary": "external", "platforms": ["linux"], "linuxOnly": false,
+    "summary": {"text": "Model packages and the autostart entry.", "cite": ["model.directory", "autostart.set"]}, "tests": []
+  }
+]

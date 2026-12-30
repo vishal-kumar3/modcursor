@@ -2,6 +2,8 @@ use anyhow::Result;
 use catcursor_core::Buttons;
 
 #[cfg(target_os = "linux")]
+mod evdev_input;
+#[cfg(target_os = "linux")]
 mod linux;
 #[cfg(windows)]
 mod windows;
@@ -26,6 +28,15 @@ pub trait Platform {
     fn after_present(&mut self, window_xid: Option<u32>, rgba: &[u8], w: u32, h: u32)
         -> Result<()>;
     fn take_volume_changed(&mut self) -> bool;
+    /// Whether keys were pressed since the last call, at most once per 250 ms.
+    /// Never says which keys. Backends that cannot see them report nothing.
+    fn take_typed(&mut self) -> bool {
+        false
+    }
+    /// A pending failure in reading typing or scroll input, if any.
+    fn check_input(&mut self) -> Result<()> {
+        Ok(())
+    }
     fn info(&self) -> SessionInfo;
     fn present_png(&mut self, _x: i32, _y: i32, _png: &[u8]) -> Result<()> {
         Ok(())

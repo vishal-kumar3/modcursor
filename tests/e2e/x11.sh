@@ -45,6 +45,8 @@ near() {
   local x y w
   x=$(geom 'Absolute upper-left X'); y=$(geom 'Absolute upper-left Y'); w=$(geom 'Width')
   local dx=$((x + w / 2 - $1)) dy=$((y + w / 2 - $2))
+  # The 3D chicken's window sits up and right, so that its peck lands on the pointer.
+  if [ -n "${MODEL:-}" ]; then dx=$((dx - w * 26 / 100)); dy=$((dy + w * 28 / 100)); fi
   [ ${dx#-} -le 60 ] && [ ${dy#-} -le 60 ]
 }
 # Freeze the daemon, jump the pointer away from the cat and look for its sprite.
@@ -122,6 +124,15 @@ check "left click is seen (XI2): state=$clicked" eval '[ "$clicked" = paw_left ]
 sleep 1.5
 xdotool mousedown 3; sleep 0.25; clicked=$(field state); xdotool mouseup 3
 check "right click is seen: state=$clicked" eval '[ "$clicked" = paw_right ]'
+sleep 0.8
+xdotool click --delay 0 1; sleep 0.15; clicked=$(field state)
+check "sub-frame click is latched: state=$clicked" eval '[ "$clicked" = paw_left ]'
+sleep 0.8
+xdotool click 4; sleep 0.15; clicked=$(field state)
+check "wheel-up is seen: state=$clicked" eval '[ "$clicked" = scroll_up ]'
+sleep 0.8
+xdotool click 5; sleep 0.15; clicked=$(field state)
+check "wheel-down is seen: state=$clicked" eval '[ "$clicked" = scroll_down ]'
 kill $XEV 2>/dev/null
 
 sleep 2
@@ -133,7 +144,7 @@ COMP=$!
 sleep 1.5
 shot composited
 check "cat is drawn under a compositor" eval \
-  '[ "$(convert "$OUT/composited.png" -crop 128x128+436+336 +repage -format "%[fx:mean>0.02]" info:)" = 1 ]'
+  '[ "$(convert "$OUT/composited.png" -crop "128x128+$(($(geom "Absolute upper-left X") + 16))+$(($(geom "Absolute upper-left Y") + 16))" +repage -format "%[fx:mean>0.02]" info:)" = 1 ]'
 kill $COMP; sleep 0.5
 
 catcursor scale 2 >/dev/null; sleep 1

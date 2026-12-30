@@ -29,17 +29,53 @@ Two deviations, both forced by the overlay itself:
 
 ### Optional 3D model path
 
+The overlay loop (`model_placement` in `overlay.rs`) puts the model window so that the *peck
+point* (the beak anchor 0.16 s into `paw_left`, computed from the model at load) lies on the
+pointer, keeping the core's follow lag. The cat sits right of the pointer looking left; only X11
+knows the screen width and mirrors it at the right edge. Outside walk and run the renderer takes
+its facing from this side, not from the last movement. It applies to both X11 and GNOME
+presentation, not to the 2D cat or `--replace-cursor`.
+
+The window keeps its size; the renderer eases the drawn model and its effects between 1.0 and 0.7
+(`anim::ease_size`, 95 % in 0.4 s; `State::shrinks` in the core picks the states), scaling about
+the peck point (the canvas centre with `--replace-cursor`). The `paw_left` impact is drawn behind
+the model so it does not hide the beak.
+
 `--model voxel-chicken` selects a Linux-only renderer; without it, the 2D tiny-skia cat is
 unchanged. The model loader validates the manifest and embedded GLB, maps every brain state to
-one of the asset's `Idle`, `Walk`, or `Flap` node-transform clips, and samples LINEAR keys with
-a 0.12 s cross-fade. The 3D renderer runs wgpu headlessly, renders to a transparent
+the asset's authored clips, and samples LINEAR keys with a state cross-fade (0.06 s into click and
+scroll states, 0.6 s into sleep, otherwise 0.18 s). Walk/run playback scales with smoothed pointer
+velocity (0.6–1.25×). The 3D renderer runs wgpu headlessly, renders to a transparent
 `Rgba8UnormSrgb` texture, then reads it back into the same `tiny_skia::Pixmap`/PNG boundary used
 by the existing overlays. It does not create a surface or swapchain and does not change the
 platform interface, X11 shape mask, GNOME extension, IPC, or D-Bus contract.
 
-This milestone supports translation, rotation, and scale channels only; it rejects skinning,
-morph targets, external buffers/images, and non-LINEAR clips. The renderer supplies its camera
-and lighting without modifying the GLB. A missing asset, unsupported model, or unavailable GPU
+**Manifest animations.** A state maps to a clip name, or to an object: `clip` with optional `from`,
+`to`, `hold_at` (freeze), `reverse` and `duration` in seconds, `then` (further pieces), `root`
+(curve overrides) and `bones` (model-space `rx`/`ry`/`rz` curves in degrees added to the named
+bones). A curve is a number, `[seconds, value]` keys, or `{"wave": [amplitude, period]}`.
+Per-model `pivot_y`, `offset_y`, `anchors` (beak, eyes, head top) and `effects` (positions) are
+optional; the defaults are the chicken's.
+
+**Root channels** (`model/root.rs`) move the whole model: `yaw`, `roll`, `barrel`, `pitch`, `tx`,
+`ty`, `scale`, `scale_y`, composed as
+`T · Rz(roll) · S · Rx(15°) · Ry(yaw) · Rz(barrel) · Rx(pitch) · T(-pivot)`. The chicken's curves
+are built in and read the brain's `state_time`; they are not smoothed, only cross-faded on state
+change. Walk/run yaw follows the movement direction. In other states, facing left mirrors the
+rendered image. Scroll roll is one turn per 0.83 s notch, with at most one extra turn queued, and
+does not mirror.
+
+**Effects** (`model/effects.rs`) are opaque, unantialiased tiny-skia shapes drawn after the GPU
+readback (the `paw_left` impact underneath the model), so they survive the binary X11 shape mask. They depend only on state, state time,
+facing and projected anchors.
+
+Clips may use translation, rotation, and scale channels. Skinned meshes are accepted with
+`JOINTS_0` (u8/u16), normalized f32 `WEIGHTS_0`, one skin per mesh, an inverseBindMatrices
+accessor, and joints in the scene. Each frame a joint matrix is `world(joint) * inverseBind`,
+and vertices are blended on the CPU, where node transforms are already applied; the shader is
+the same for rigid and skinned models. Morph targets, other vertex attributes, external
+buffers/images, and non-LINEAR clips are rejected. `--model fox` is the skinned example. The
+renderer supplies its camera and lighting without modifying the GLB. A missing asset, unsupported model, or unavailable GPU
 is a fatal error when `--model` was requested—there is no 2D fallback. The package recommends
 Vulkan and Mesa/EGL runtime libraries; software adapters such as lavapipe are valid. The tray
 icon and autostart continue to use the 2D renderer.
@@ -64,7 +100,10 @@ Inactivity ladder (desktop-friendly, close to the web toy):
 - small move → wake / stretch
 - large move → chase
 
-Pointer speed selects walk vs run. The renderer mirrors the cat left or right and pitches it with the vertical movement. The cat chases with lag so it walks after the pointer; `--replace-cursor` puts the cat on the hotspot and hides the system pointer.
+Smoothed pointer speed selects walk vs run and controls locomotion cadence, so the model eases into
+faster steps as the cursor moves faster. Facing follows the cursor's filtered movement vector. The
+cat chases with lag so it walks after the pointer; `--replace-cursor` puts the cat on the hotspot
+and hides the system pointer.
 
 External events (`react`) are a stringly typed table so new hooks do not need a protocol bump:
 
@@ -72,23 +111,65 @@ External events (`react`) are a stringly typed table so new hooks do not need a 
 | --- | --- |
 | `command-not-found` | startled hiss, flattened ears, judging stare |
 | `nonzero-exit` | confused head tilt and a short chirp |
-| `meow` / `volume` | meow |
+| `meow` | meow |
+| `volume` | volume chirp (`Volume` clip and meow sound) |
+| `load` | loading animation (`Load` clip, no sound) |
 | `shake` | spin and fall |
 | `purr` | purr and turn |
 | `stretch`, `sleep`, `wake`, `roll` | the matching state |
-| `paw-left`, `paw-right`, `paw-both` | paw swipe |
+| `paw-left`, `paw-right`, `paw-both` / `flap` | paw swipe (`LeftClick`, `RightClick`, `MiddleClick` / `Flap` on the model) |
+| `typing` | alternating paws (`typing` state, looping, no sound) |
+
+`typing` differs from the other events because it repeats while keys are pressed. It is ignored while
+paused, during a busy reaction, a roll or a drag (lying down is the exception), and it does not use
+the other events' 0.25 s cooldown. The state ends 1.2 s after the last event. Anything else,
+including pointer movement, can interrupt it.
+
+Pointer input also drives states without a react name: scroll up/down enter `scroll_up`/`scroll_down`
+(0.83 s nod), and holding the left button while moving more than 24 px enters `drag` until release.
 
 ## Platform trait
 
-`crates/catcursor/src/platform/mod.rs` is the source of truth. In short: `poll` (pointer, buttons, scroll), `set_cursor_hidden`, `present_png` and `hide_overlay` (shell-drawn backends), `after_present` (window shaping), `uses_shell_overlay`, `take_volume_changed` and `info`.
+`crates/catcursor/src/platform/mod.rs` is the source of truth. In short: `poll` (pointer, buttons, scroll), `set_cursor_hidden`, `present_png` and `hide_overlay` (shell-drawn backends), `after_present` (window shaping), `uses_shell_overlay`, `take_volume_changed`, `take_typed` (default: never), `check_input` (input failures for the overlay's `Warnings`) and `info`.
 
-Linux X11 uses `x11rb`: `QueryPointer`, XI2 raw button press/release (scroll is buttons 4–7), XFixes hide/show cursor. RandR is unnecessary because root coordinates already span the X screen.
+**Typing and privacy.** The X11 backend adds `XI_RawKeyPress` to its XInput2 selection. The listener
+thread matches the event type, discards the event without reading it, and sets one atomic flag.
+`take_typed` returns at most one `true` per 250 ms and drops presses inside that window, and the
+overlay turns it into `react typing`. No keycode, keysym, text, count or timing history is kept,
+logged, written or sent. If the XInput2 connection is lost, a warning is printed and the cat keeps
+running without click, scroll and typing reactions. Under XWayland, the server only sees keys that
+the compositor delivers to X11 clients.
+
+**GNOME input (`platform/evdev_input.rs`).** The extension cannot see keys or wheel events in other
+applications, so the GNOME backend reads `/dev/input/event*`. The D-Bus interface is unchanged, and
+X11 does not use this path.
+
+Privacy guarantees:
+
+- Capabilities are read from sysfs first. Only keyboards (all of `KEY_A`..`KEY_Z`) and devices with
+  `REL_WHEEL` are opened; anything with an X/Y or multitouch position axis is never opened.
+- Only `EV_KEY` value 1 from a keyboard and `REL_WHEEL`/`REL_WHEEL_HI_RES` are used. A key code is
+  compared with `BTN_MISC` to exclude buttons and then dropped, and the read buffer is zeroed.
+- Nothing else is kept: one atomic "a key was pressed" flag (reported at most once per 250 ms) and
+  a wheel total. No key or sequence is stored, logged, written or sent. Key state is never queried,
+  and devices are not grabbed.
+
+A scanner thread rescans every 2 s for hot-plugged devices, with one blocking reader thread per
+device. Without permission (the `input` group) a single warning names the fix and the cat runs on;
+catcursor never elevates privileges. Raw events are read with `std`, so no crate is needed and, unlike
+the `evdev` crate, nothing resynchronises held-key state. One notch is 1.0, positive up; natural
+scrolling is not applied. The Shell also reports wheel events over its own chrome, so its scroll
+value is ignored for 100 ms after an evdev wheel event, and otherwise kept (it covers touchpads).
+
+Linux X11 uses `x11rb`: `QueryPointer`, XI2 raw button and smooth-scroll valuator events (with wheel-button scroll fallback), XFixes hide/show cursor. Button presses are latched until the brain polls them so taps shorter than one frame are not lost. RandR is unnecessary because root coordinates already span the X screen.
 
 **GNOME Wayland is first-class.** A normal client cannot read the global pointer or keep a click-through always-on-top window over the shell. The GNOME backend therefore talks D-Bus to a Shell extension (`org.catcursor.Gnome`: `Ping`, `GetPointer`, `Present`, `Hide`, `SetCursorHidden`). The extension:
 
 - reads `global.get_pointer()` (Shell 43) or `global.display.get_pointer()`
+- samples global pointer position and held-button masks; an 8 ms timer latches observed button rises, while captured Shell-stage events also latch presses and scroll
+- does not receive application-window button or scroll events on the Shell stage, and Clutter event filters have the same stage-only scope. Held-button masks remain globally readable, but taps shorter than the sampling interval can still be missed; application-window scrolling cannot be observed by this extension (the daemon reads a mouse wheel through evdev instead).
 - draws the PNG frame the Rust core renders, as a top-chrome actor
-- hides the cursor when `--replace-cursor` is set
+- hides the cursor when `--replace-cursor` is set; on 45+ it also inhibits seat unfocus, because Mutter otherwise takes pointer focus from windows while the cursor is invisible and they get no clicks or scrolls
 - removes the cat and restores the cursor if the daemon's bus name vanishes (crash or kill)
 
 Two extension trees ship because GNOME 45 switched to ESM: `gnome/43` for Debian 12 Shell 43, `gnome/45` for 45+. A change to one usually belongs in both, and the D-Bus interface must match `platform/linux.rs`.

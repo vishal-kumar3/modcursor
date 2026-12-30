@@ -18,26 +18,29 @@
   ],
   "animations": {
     "idle": "Idle",
-    "walk": "Walk",
+    "walk": "Move",
     "run": "Walk",
     "flap": "Flap",
-    "paw_both": "Flap"
+    "sit": "Sit",
+    "lie_down": "LieDown",
+    "sleep": "Rest",
+    "paw_left": "LeftClick",
+    "paw_right": "RightClick",
+    "paw_both": "MiddleClick",
+    "spin_fall": "ShakeHard",
+    "purr_turn": "ShakeGentle",
+    "scroll_up": "ScrollUp",
+    "scroll_down": "ScrollDown",
+    "volume": "Volume",
+    "load": "Load",
+    "drag": "Drag",
+    "wake": "Wake",
+    "stretch": "Stretch",
+    "meow": "Meow",
+    "roll": "Roll",
+    "hiss": "Hiss",
+    "confuse": "Confuse",
+    "typing": "Typing"
   },
-  "fallback": {
-    "run": "walk",
-    "sit": "idle",
-    "lie_down": "idle",
-    "sleep": "idle",
-    "wake": "idle",
-    "paw_left": "idle",
-    "paw_right": "idle",
-    "paw_both": "flap",
-    "spin_fall": "idle",
-    "purr_turn": "idle",
-    "stretch": "idle",
-    "meow": "idle",
-    "roll": "idle",
-    "hiss": "idle",
-    "confuse": "idle"
-  }
+  "fallback": {}
 }

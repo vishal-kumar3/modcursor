@@ -14,6 +14,7 @@ const IFACE = `
       <arg type="i" direction="out" name="x"/>
       <arg type="i" direction="out" name="y"/>
       <arg type="u" direction="out" name="buttons"/>
+      <arg type="u" direction="out" name="pressed"/>
       <arg type="d" direction="out" name="scroll"/>
     </method>
     <method name="Present">
@@ -61,7 +62,8 @@ class OverlayService {
 class Extension {
     enable() {
         this._scroll = 0;
-        this._buttons = 0;
+        this._pressed = 0;
+        this._sampledButtons = 0;
         this._hidden = false;
         this._hideId = 0;
         this._actor = new St.Bin({
@@ -75,16 +77,20 @@ class Extension {
         this._actor.set_size(160, 160);
         Main.layoutManager.addTopChrome(this._actor, { affectsInputRegion: false });
 
+        // This only observes events dispatched to the Shell stage. Mutter does
+        // not forward application-window input events to extension actors.
         this._captured = global.stage.connect('captured-event', (_a, event) => {
             const type = event.type();
             if (type === Clutter.EventType.BUTTON_PRESS || type === Clutter.EventType.BUTTON_RELEASE) {
                 const down = type === Clutter.EventType.BUTTON_PRESS;
                 const b = event.get_button();
-                if (b === 1) this._setButton(1, down);
-                if (b === 3) this._setButton(2, down);
-                if (b === 2) this._setButton(4, down);
+                if (down && b === 1) this._pressed |= 1;
+                if (down && b === 3) this._pressed |= 2;
+                if (down && b === 2) this._pressed |= 4;
             } else if (type === Clutter.EventType.SCROLL) {
                 const dir = event.get_scroll_direction();
+                // Discrete and smooth are alternatives on one event; handle
+                // only the matching representation.
                 if (dir === Clutter.ScrollDirection.UP) this._scroll += 1;
                 else if (dir === Clutter.ScrollDirection.DOWN) this._scroll -= 1;
                 else if (dir === Clutter.ScrollDirection.SMOOTH) {
@@ -93,6 +99,10 @@ class Extension {
                 }
             }
             return Clutter.EVENT_PROPAGATE;
+        });
+        this._buttonPollId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 8, () => {
+            this._sampleButtons();
+            return GLib.SOURCE_CONTINUE;
         });
 
         this._service = new OverlayService(this);
@@ -109,6 +119,10 @@ class Extension {
     }
 
     disable() {
+        if (this._buttonPollId) {
+            GLib.source_remove(this._buttonPollId);
+            this._buttonPollId = 0;
+        }
         if (this._captured) {
             global.stage.disconnect(this._captured);
             this._captured = 0;
@@ -159,20 +173,27 @@ class Extension {
         if (this._actor) this._actor.hide();
     }
 
-    _setButton(bit, down) {
-        if (down) this._buttons |= bit;
-        else this._buttons &= ~bit;
-    }
-
     getPointer() {
         const [x, y, mods] = global.get_pointer();
-        let buttons = this._buttons;
+        let buttons = 0;
         if (mods & Clutter.ModifierType.BUTTON1_MASK) buttons |= 1;
         if (mods & Clutter.ModifierType.BUTTON3_MASK) buttons |= 2;
         if (mods & Clutter.ModifierType.BUTTON2_MASK) buttons |= 4;
+        const pressed = this._pressed;
+        this._pressed = 0;
         const scroll = this._scroll;
         this._scroll = 0;
-        return [Math.round(x), Math.round(y), buttons, scroll];
+        return [Math.round(x), Math.round(y), buttons, pressed, scroll];
+    }
+
+    _sampleButtons() {
+        const [, , mods] = global.get_pointer();
+        let buttons = 0;
+        if (mods & Clutter.ModifierType.BUTTON1_MASK) buttons |= 1;
+        if (mods & Clutter.ModifierType.BUTTON3_MASK) buttons |= 2;
+        if (mods & Clutter.ModifierType.BUTTON2_MASK) buttons |= 4;
+        this._pressed |= buttons & ~this._sampledButtons;
+        this._sampledButtons = buttons;
     }
 
     present(x, y, png) {

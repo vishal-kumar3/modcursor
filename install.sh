@@ -33,7 +33,7 @@ install -m 644 "$ROOT/share/icons/hicolor/256x256/apps/catcursor.png" "$PREFIX/s
 install -m 644 "$ROOT/share/shell/catcursor.bash" "$PREFIX/share/catcursor/shell/catcursor.bash"
 install -m 644 "$ROOT/share/shell/catcursor.zsh" "$PREFIX/share/catcursor/shell/catcursor.zsh"
 install -m 644 "$ROOT/share/shell/catcursor.fish" "$PREFIX/share/catcursor/shell/catcursor.fish"
-cp -a "$ROOT/assets/models/voxel-chicken" "$PREFIX/share/catcursor/models/"
+cp -a "$ROOT/assets/models/voxel-chicken" "$ROOT/assets/models/fox" "$PREFIX/share/catcursor/models/"
 
 install_ext() {
   src="$1"

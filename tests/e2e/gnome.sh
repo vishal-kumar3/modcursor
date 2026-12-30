@@ -26,12 +26,14 @@ RUN echo 'Acquire::Retries "5"; Acquire::http::Pipeline-Depth "0";' >/etc/apt/ap
     if [ -n "${APT_HTTPS:-}" ]; then apt-get update -qq && apt-get install -y -qq ca-certificates >/dev/null && \
       sed -i 's#http://#https://#g' /etc/apt/sources.list.d/*.sources && apt-get clean; fi && \
     apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-    gnome-shell dbus dbus-x11 libglib2.0-bin gsettings-desktop-schemas libgl1-mesa-dri libegl-mesa0 \
+    gnome-shell gjs dbus dbus-x11 x11-utils xdotool python3-gi gir1.2-gtk-3.0 libglib2.0-bin gsettings-desktop-schemas libgl1-mesa-dri libegl-mesa0 \
     pipewire xwayland procps python3-dbusmock libvulkan1 mesa-vulkan-drivers libegl1 libgl1-mesa-dri >/dev/null
 EOF
   docker run -d --name "$name" "$image" sleep 600 >/dev/null
   docker cp "$DEB" "$name:/tmp/catcursor.deb"
   docker cp "$ROOT/tests/e2e/gnome_inside.sh" "$name:/tmp/gnome_inside.sh"
+  docker cp "$ROOT/tests/e2e/wayland_input_probe.py" "$name:/tmp/wayland_input_probe.py"
+  docker cp "$ROOT/tests/e2e/stale_gnome_service.js" "$name:/root/stale_gnome_service.js"
   echo "== GNOME extension $variant on $base"
   docker exec "$name" sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends /tmp/catcursor.deb >/dev/null' &&
     docker exec "$name" bash /tmp/gnome_inside.sh "$variant" || rc=1

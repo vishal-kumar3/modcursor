@@ -31,7 +31,7 @@ In:
 
 - The `voxel-chicken` package: load, validate, and render on X11 and GNOME.
 - `Idle`, `Walk`, `Flap` node-transform animation (translation, rotation, scale; LINEAR).
-- A 0.12 s cross-fade on clip change.
+- A 0.18 s cross-fade on clip or behavior-state change.
 - Whole-model left/right yaw, `spin` and `roll` from `Frame.pose`.
 - Packaging, attribution, tests.
 
@@ -78,29 +78,33 @@ maps as `manifest.json` already says.
 
 ## Exact state-to-clip mapping
 
-`manifest.json` is used **unchanged**. Resolution for each `State::as_str()` name:
+`manifest.json` resolution for each `State::as_str()` name:
 `animations[name]`, otherwise follow `fallback[name]` until an entry exists in `animations`.
 A missing entry, a cycle, or a clip name absent from the GLB is a startup error.
 
 | Brain state | Clip | Via |
 | --- | --- | --- |
 | `idle` | `Idle` | direct |
-| `walk` | `Walk` | direct |
-| `run` | `Walk` at 1.625x (brain gait 13 / 8) | direct |
-| `paw_both` | `Flap` (brain holds 0.52 s; clip is 0.5 s) | direct |
-| `sit`, `lie_down`, `sleep`, `wake` | `Idle` | fallback |
-| `paw_left`, `paw_right` | `Idle` | fallback |
-| `spin_fall`, `roll`, `purr_turn` | `Idle` plus `pose.spin` / `pose.roll` | fallback |
-| `stretch`, `meow`, `hiss`, `confuse` | `Idle` | fallback |
+| `walk` | `Move` | direct |
+| `run` | `Walk` with cursor-speed-scaled playback | direct |
+| `flap` | `Flap` | manifest alias |
+| `sit`, `lie_down`, `sleep` | `Rest` | direct |
+| `paw_left`, `paw_right`, `paw_both` | `LeftClick`, `RightClick`, `MiddleClick` | direct |
+| `spin_fall`, `purr_turn` | `ShakeHard`, `ShakeGentle` | direct |
+| `scroll_up`, `scroll_down` | `ScrollUp`, `ScrollDown` | direct (pointer scroll) |
+| `volume`, `load`, `drag` | `Volume`, `Load`, `Drag` | direct (`react volume`, `react load`, left-button drag) |
+| `wake`, `roll`, `stretch`, `meow`, `hiss`, `confuse` | `Idle` plus procedural node motion | fallback |
 
 - `flap` is a manifest alias, not a brain state. `catcursor react flap` still meows, as any
   unknown name does today.
 - These are declared mappings in the data, not error recovery. Log the fallback states once at
   startup.
-- Known visual limits of M1: sleeping looks like idle (including the head peck), left/right
-  clicks have no animation (sound only), and hiss/confuse are conveyed by sound only.
-  `pose.sit`, `lie`, `sleep`, `mouth`, `paw_*`, `stretch`, `bob`, `zzz` and `dizzy` are ignored.
-  `bob` is skipped because `Walk` already bobs.
+- Motion expansion for M1: the chicken asset has an authored clip for every brain state that has
+  a named behaviour. Only the states that fall back to `Idle` (wake, roll, stretch, meow, hiss,
+  confuse) get the procedural head, body, wing, and leg transforms; authored states skip that layer.
+- Smoothed cursor velocity drives locomotion cadence, stride size, and Walk/Run clip playback;
+  filtered velocity direction drives model facing.
+- Whole-model spin, roll, and model-transform pitch remain independent of node animation.
 
 ## License and attribution
 
@@ -305,7 +309,7 @@ impl ModelRenderer {
   otherwise `<exe dir>/../share/catcursor/models`. The not-found error names the path and the
   variable.
 - Clock: clamp `dt` to 0.1; restart time only when the **clip** changes (so `sit` -> `sleep`
-  keeps idling and `walk` -> `run` keeps phase); cross-fade from the last drawn pose over 0.12 s.
+  keeps idling and `walk` -> `run` keeps phase); cross-fade from the last drawn pose over 0.18 s.
 - Size: `round(CANVAS * scale)`, as the 2D renderer. Recreate targets only when it changes.
 - Transform vertices and normals on the CPU each frame (232 triangles) into one vertex buffer
   and draw once:

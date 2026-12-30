@@ -18,6 +18,7 @@ Where to look. Design and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md).
 | `.github/skills/` | Step-by-step release and runtime-test procedures |
 | `planning/` | Feature discussions, approved plans, and implementation status |
 | `planning/features/` | Named feature planning documents |
+| `docs/architecture-map/` | Interactive architecture map: JSON model, generator, UI; see its README |
 
 ## Source files
 
@@ -29,14 +30,17 @@ Where to look. Design and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md).
 | `catcursor-core/examples/export_icon.rs` | Regenerates the PNG icon |
 | `catcursor/src/main.rs` | Command dispatch |
 | `catcursor/src/cli.rs` | clap definitions, `parse_scale`, shell hook help |
-| `catcursor/src/overlay.rs` | Main loop: X11 window and GNOME frame push, event draining, `status` |
+| `catcursor/src/overlay.rs` | Main loop: X11 window and GNOME frame push, 3D beak-on-pointer placement, event draining, `status` |
 | `catcursor/src/model/asset.rs` | GLB and manifest validation, state-to-clip mapping |
-| `catcursor/src/model/anim.rs` | Node-transform animation sampling and hierarchy matrices |
+| `catcursor/src/model/anim.rs` | Node-transform animation sampling, hierarchy and joint matrices |
 | `catcursor/src/model/gpu.rs` | Headless offscreen wgpu pipeline and readback |
 | `catcursor/src/model/mod.rs` | Optional model renderer and playback clock |
+| `catcursor/src/model/root.rs` | Whole-body root channels per state, mirroring, scroll turns |
+| `catcursor/src/model/effects.rs` | 2D effects drawn over the model frame |
 | `catcursor/src/ipc.rs` | Local socket server/client, `parse_line` |
 | `catcursor/src/platform/mod.rs` | `Platform` trait and backend selection |
-| `catcursor/src/platform/linux.rs` | X11 (XInput2, XFixes, Shape), GNOME D-Bus client, volume watcher |
+| `catcursor/src/platform/linux.rs` | X11 (XInput2 buttons/scroll/key presses, XFixes, Shape), GNOME D-Bus client, volume watcher |
+| `catcursor/src/platform/evdev_input.rs` | Key-press and wheel input from `/dev/input` for GNOME |
 | `catcursor/src/platform/windows.rs` | Stub |
 | `catcursor/src/tray.rs` | StatusNotifierItem menu (ksni) |
 | `catcursor/src/audio.rs` | rodio playback |

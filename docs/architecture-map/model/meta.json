@@ -1,0 +1,51 @@
+{
+  "title": "catcursor architecture map",
+  "summary": "A desktop cat that follows the pointer: a Rust workspace plus GNOME Shell extensions. Linux only; Windows is a stub.",
+  "kinds": {
+    "component": "Code in this repository",
+    "extension": "GNOME Shell extension (runs inside GNOME Shell)",
+    "script": "Shell script or packaging asset",
+    "external": "External process, service or device"
+  },
+  "edgeKinds": {
+    "call": "In-process function call",
+    "channel": "In-process channel or shared memory between threads",
+    "spawn": "Starts a thread or process",
+    "socket": "Local socket line protocol",
+    "dbus": "D-Bus",
+    "x11": "X11 protocol",
+    "pipe": "Subprocess pipe",
+    "device": "Device or driver API",
+    "file": "Filesystem",
+    "build": "Build or install time"
+  },
+  "boundaries": {
+    "daemon": "catcursor daemon process",
+    "client": "Short-lived catcursor CLI process",
+    "shell": "User's interactive shell",
+    "gnome-shell": "GNOME Shell process",
+    "external": "Other processes, services and devices",
+    "install": "Build and install time"
+  },
+  "reviewNotes": [
+    "Citations were reviewed against the working tree of 2026-12-27, which had uncommitted changes to brain.rs, model/anim.rs, model/mod.rs and several documents.",
+    "No restore_pointer() function exists. Pointer restoration is Platform::set_cursor_hidden(false) plus the extension's bus-name watch.",
+    "--backend accepts any string; an unknown value is not rejected (cli.rs has no value parser).",
+    "In the GNOME loop, poll, PNG-encode and present_png errors exit without restoring the pointer in the daemon; restoration relies on the extension's name watch.",
+    "In the X11 loop, a poll error exits without an explicit cursor restore. That the X server restores it on disconnect is inferred for this path; SIGKILL restoration is tested.",
+    "Audio::play drops per-cue sink and decode errors without a message.",
+    "No direct tests exist for backend selection, the Windows stub or audio output.",
+    "Runtime tests under tests/e2e were cited as evidence but not executed for this documentation change."
+  ],
+  "coverage": [
+    "crates/catcursor-core/src",
+    "crates/catcursor-core/examples",
+    "crates/catcursor/src",
+    "gnome",
+    "share/shell",
+    "share/applications",
+    "packaging",
+    "tests/e2e",
+    "install.sh"
+  ]
+}

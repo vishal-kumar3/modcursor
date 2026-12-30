@@ -31,7 +31,7 @@ cp -a "$ROOT/gnome/43/catcursor@desk" "$STAGE/usr/share/catcursor/gnome/43/"
 cp -a "$ROOT/gnome/45/catcursor@desk" "$STAGE/usr/share/catcursor/gnome/45/"
 install -m 644 "$ROOT/README.md" "$STAGE/usr/share/doc/catcursor/README.md"
 install -m 644 "$ROOT/LICENSE" "$STAGE/usr/share/doc/catcursor/copyright"
-cp -a "$ROOT/assets/models/voxel-chicken" "$STAGE/usr/share/catcursor/models/"
+cp -a "$ROOT/assets/models/voxel-chicken" "$ROOT/assets/models/fox" "$STAGE/usr/share/catcursor/models/"
 cat >> "$STAGE/usr/share/doc/catcursor/copyright" <<'EOF'
 
 Files: usr/share/catcursor/models/voxel-chicken/*
@@ -41,6 +41,11 @@ License: CC-BY-4.0
 Comment: "Voxel Chicken" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0.
  This model is licensed separately from the repository MIT License. Catcursor renders the
  model with its own lighting and camera; the GLB model file is not modified.
+
+Files: usr/share/catcursor/models/fox/*
+Copyright: Quaternius
+License: CC0-1.0
+ https://creativecommons.org/publicdomain/zero/1.0/
 
 EOF
 

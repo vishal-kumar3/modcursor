@@ -1,8 +1,11 @@
+use super::anim::{BoneOffset, Segment, StateAnim};
+use super::effects;
+use super::root::{Curve, Overrides};
 use anyhow::{bail, Context, Result};
 use catcursor_core::State;
-use glam::{Quat, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use serde::Deserialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -19,9 +22,118 @@ struct Manifest {
     scale: f32,
     required_animations: Vec<String>,
     optional_animations: Vec<String>,
-    animations: BTreeMap<String, String>,
+    animations: BTreeMap<String, Entry>,
     fallback: BTreeMap<String, String>,
+    /// Height in model units that rotations turn about.
+    pivot_y: Option<f32>,
+    /// Canvas pixels added to every state's vertical position.
+    #[serde(default)]
+    offset_y: f32,
+    #[serde(default)]
+    anchors: BTreeMap<String, AnchorSpec>,
+    #[serde(default)]
+    effects: effects::Layout,
 }
+
+/// A state's manifest mapping: a clip name, or an object with timing options.
+#[derive(Deserialize)]
+#[serde(try_from = "serde_json::Value")]
+enum Entry {
+    Clip(String),
+    Spec(Box<Spec>),
+}
+
+impl TryFrom<serde_json::Value> for Entry {
+    type Error = String;
+
+    fn try_from(value: serde_json::Value) -> Result<Self, String> {
+        match value {
+            serde_json::Value::String(clip) => Ok(Self::Clip(clip)),
+            object @ serde_json::Value::Object(_) => serde_json::from_value(object)
+                .map(Self::Spec)
+                .map_err(|error| format!("animation object: {error}")),
+            other => Err(format!(
+                "animation must be a clip name or an object, got {other}"
+            )),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Spec {
+    clip: String,
+    from: Option<f32>,
+    to: Option<f32>,
+    hold_at: Option<f32>,
+    #[serde(default)]
+    reverse: bool,
+    duration: Option<f32>,
+    /// Further pieces played after this one.
+    #[serde(default)]
+    then: Vec<Spec>,
+    #[serde(default)]
+    root: Overrides,
+    /// Comma-separated bone names → `rx`/`ry`/`rz` curves in degrees.
+    #[serde(default)]
+    bones: BTreeMap<String, BoneSpec>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BoneSpec {
+    rx: Option<Curve>,
+    ry: Option<Curve>,
+    rz: Option<Curve>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AnchorSpec {
+    node: String,
+    /// Mesh bind space for a skin joint, node-local otherwise.
+    at: [f32; 3],
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Anchor {
+    pub node: usize,
+    /// Set when `node` is a joint: maps mesh bind space into the node.
+    pub inverse_bind: Option<Mat4>,
+    pub at: Vec3,
+}
+
+/// Everything in a package beyond geometry and the state-to-clip mapping.
+#[derive(Clone, Debug)]
+pub struct Setup {
+    pub pivot_y: f32,
+    pub offset_y: f32,
+    /// States whose manifest entry is an object.
+    pub states: HashMap<&'static str, (StateAnim, Overrides)>,
+    /// Beak, left eye, right eye, head top.
+    pub anchors: [Option<Anchor>; 4],
+    pub effects: effects::Layout,
+}
+
+impl Default for Setup {
+    fn default() -> Self {
+        Self {
+            pivot_y: 0.255,
+            offset_y: 0.0,
+            states: HashMap::new(),
+            anchors: [None; 4],
+            effects: Default::default(),
+        }
+    }
+}
+
+/// Anchor names with the chicken's `Head`-space positions, used when a manifest has none.
+const ANCHORS: [(&str, [f32; 3]); 4] = [
+    ("beak", [0.0, 0.09, 0.12]),
+    ("eye_l", [0.06, 0.105, 0.045]),
+    ("eye_r", [-0.06, 0.105, 0.045]),
+    ("head_top", [0.0, 0.21, 0.045]),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Trs {
@@ -36,6 +148,19 @@ pub struct Node {
     pub parent: Option<usize>,
     pub rest: Trs,
     pub mesh: Option<usize>,
+    pub skin: Option<usize>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Skin {
+    pub joints: Vec<usize>,
+    pub inverse_bind: Vec<Mat4>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Influence {
+    pub joints: [u16; 4],
+    pub weights: [f32; 4],
 }
 
 #[derive(Clone, Debug)]
@@ -70,6 +195,8 @@ pub struct Vertex {
 pub struct Mesh {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
+    /// One entry per vertex for skinned meshes, empty otherwise.
+    pub influences: Vec<Influence>,
 }
 
 #[derive(Clone, Debug)]
@@ -83,11 +210,12 @@ pub struct Texture {
 pub struct Model {
     pub nodes: Vec<Node>,
     pub meshes: Vec<Mesh>,
+    pub skins: Vec<Skin>,
     pub clips: Vec<Clip>,
     pub texture: Texture,
     pub scale: f32,
     pub state_clips: HashMap<&'static str, usize>,
-    pub fallback_states: Vec<&'static str>,
+    pub setup: Setup,
 }
 
 pub fn load(dir: &Path) -> Result<Model> {
@@ -156,6 +284,7 @@ fn load_inner(dir: &Path) -> Result<Model> {
                 parent: parents[node.index()],
                 rest: trs,
                 mesh: node.mesh().map(|mesh| mesh.index()),
+                skin: node.skin().map(|skin| skin.index()),
             })
         })
         .collect::<Result<_>>()?;
@@ -163,26 +292,13 @@ fn load_inner(dir: &Path) -> Result<Model> {
     let mut mesh_data = Vec::new();
     let mut texture_index = None;
     for mesh in gltf.meshes() {
-        if mesh.weights().is_some() {
-            bail!(
-                "mesh '{}' has morph weights in {}",
-                mesh.name().unwrap_or(""),
-                glb_path.display()
-            );
-        }
         let mut vertices = Vec::new();
         let mut indices = Vec::new();
+        let mut influences = Vec::new();
         for primitive in mesh.primitives() {
             if primitive.mode() != gltf::mesh::Mode::Triangles {
                 bail!(
                     "mesh '{}' has a non-triangle primitive in {}",
-                    mesh.name().unwrap_or(""),
-                    glb_path.display()
-                );
-            }
-            if primitive.morph_targets().next().is_some() {
-                bail!(
-                    "mesh '{}' has morph targets in {}",
                     mesh.name().unwrap_or(""),
                     glb_path.display()
                 );
@@ -263,6 +379,22 @@ fn load_inner(dir: &Path) -> Result<Model> {
                 );
             }
             let base_index = u32::try_from(vertices.len()).context("too many mesh vertices")?;
+            let skinned =
+                read_influences(&primitive, blob, positions.len()).with_context(|| {
+                    format!(
+                        "mesh '{}' has invalid skin attributes in {}",
+                        mesh.name().unwrap_or(""),
+                        glb_path.display()
+                    )
+                })?;
+            if !vertices.is_empty() && influences.is_empty() != skinned.is_empty() {
+                bail!(
+                    "mesh '{}' mixes skinned and unskinned primitives in {}",
+                    mesh.name().unwrap_or(""),
+                    glb_path.display()
+                );
+            }
+            influences.extend(skinned);
             for ((position, normal), uv) in positions.into_iter().zip(normals).zip(uvs) {
                 if !position.is_finite() || !normal.is_finite() || !uv.iter().all(|v| v.is_finite())
                 {
@@ -299,8 +431,14 @@ fn load_inner(dir: &Path) -> Result<Model> {
                     .map(|index| index + base_index),
             );
         }
-        mesh_data.push(Mesh { vertices, indices });
+        mesh_data.push(Mesh {
+            vertices,
+            indices,
+            influences,
+        });
     }
+    let skins = load_skins(&gltf, blob, &nodes, &mesh_data)
+        .with_context(|| format!("reading skins in {}", glb_path.display()))?;
     let texture_index = texture_index.context("model has no base colour texture")?;
     let image = gltf
         .images()
@@ -412,6 +550,20 @@ fn load_inner(dir: &Path) -> Result<Model> {
                     glb_path.display()
                 );
             }
+            let valid_values = match &keys {
+                Keys::Translation(values) | Keys::Scale(values) => {
+                    values.iter().all(|value| value.is_finite())
+                }
+                Keys::Rotation(values) => values
+                    .iter()
+                    .all(|value| value.is_finite() && value.length_squared() > f32::EPSILON),
+            };
+            if !valid_values {
+                bail!(
+                    "animation '{name}' has non-finite or invalid key values in {}",
+                    glb_path.display()
+                );
+            }
             channels.push(Channel { node, times, keys });
         }
         if !duration.is_finite() || duration <= 0.0 {
@@ -436,7 +588,6 @@ fn load_inner(dir: &Path) -> Result<Model> {
             .with_context(|| format!("required animation '{name}'"))?;
     }
     let mut state_clips = HashMap::new();
-    let mut fallback_states = Vec::new();
     for state in State::ALL {
         let state_name = state.as_str();
         let clip_index = clip_index(
@@ -447,21 +598,165 @@ fn load_inner(dir: &Path) -> Result<Model> {
             &glb_path,
         )
         .with_context(|| format!("state '{state_name}'"))?;
-        if !manifest.animations.contains_key(state_name) {
-            fallback_states.push(state_name);
-        }
         state_clips.insert(state_name, clip_index);
     }
+    let setup = load_setup(&manifest, &nodes, &skins, &clips, &clip_indices)
+        .with_context(|| format!("in manifest {}", manifest_path.display()))?;
 
     Ok(Model {
+        setup,
         nodes,
         meshes: mesh_data,
+        skins,
         clips,
         texture,
         scale: manifest.scale,
         state_clips,
-        fallback_states,
     })
+}
+
+fn read_influences(
+    primitive: &gltf::Primitive,
+    blob: &[u8],
+    vertex_count: usize,
+) -> Result<Vec<Influence>> {
+    use gltf::accessor::{DataType, Dimensions};
+    let (joints, weights) = match (
+        primitive.get(&gltf::Semantic::Joints(0)),
+        primitive.get(&gltf::Semantic::Weights(0)),
+    ) {
+        (None, None) => return Ok(Vec::new()),
+        (Some(joints), Some(weights)) => (joints, weights),
+        _ => bail!("JOINTS_0 and WEIGHTS_0 must be present together"),
+    };
+    if joints.dimensions() != Dimensions::Vec4
+        || !matches!(joints.data_type(), DataType::U8 | DataType::U16)
+    {
+        bail!("JOINTS_0 must be VEC4 of u8 or u16");
+    }
+    if weights.dimensions() != Dimensions::Vec4 || weights.data_type() != DataType::F32 {
+        bail!("WEIGHTS_0 must be VEC4 of f32");
+    }
+    let reader = primitive.reader(|buffer| match buffer.source() {
+        gltf::buffer::Source::Bin => Some(blob),
+        gltf::buffer::Source::Uri(_) => None,
+    });
+    let joints: Vec<_> = reader
+        .read_joints(0)
+        .context("JOINTS_0 data is out of bounds")?
+        .into_u16()
+        .collect();
+    let weights: Vec<_> = reader
+        .read_weights(0)
+        .context("WEIGHTS_0 data is out of bounds")?
+        .into_f32()
+        .collect();
+    if joints.len() != vertex_count || weights.len() != vertex_count {
+        bail!("skin attribute count does not match POSITION");
+    }
+    joints
+        .into_iter()
+        .zip(weights)
+        .map(|(joints, weights)| {
+            check_weights(weights)?;
+            Ok(Influence { joints, weights })
+        })
+        .collect()
+}
+
+fn check_weights(weights: [f32; 4]) -> Result<()> {
+    let sum: f32 = weights.iter().sum();
+    if !weights.iter().all(|w| w.is_finite() && *w >= 0.0) || (sum - 1.0).abs() > 1e-3 {
+        bail!("WEIGHTS_0 must be non-negative and sum to 1, got {weights:?}");
+    }
+    Ok(())
+}
+
+fn load_skins(
+    gltf: &gltf::Gltf,
+    blob: &[u8],
+    nodes: &[Node],
+    meshes: &[Mesh],
+) -> Result<Vec<Skin>> {
+    use gltf::accessor::{DataType, Dimensions};
+    let mut in_scene = HashSet::new();
+    let mut pending: Vec<_> = gltf
+        .default_scene()
+        .or_else(|| gltf.scenes().next())
+        .map(|scene| scene.nodes().collect())
+        .unwrap_or_default();
+    while let Some(node) = pending.pop() {
+        if in_scene.insert(node.index()) {
+            pending.extend(node.children());
+        }
+    }
+
+    let skins = gltf
+        .skins()
+        .map(|skin| {
+            let joints: Vec<_> = skin.joints().map(|joint| joint.index()).collect();
+            if let Some(joint) = joints.iter().find(|joint| !in_scene.contains(joint)) {
+                bail!("joint node {joint} is not in the scene");
+            }
+            let accessor = skin
+                .inverse_bind_matrices()
+                .context("skin has no inverseBindMatrices")?;
+            if accessor.dimensions() != Dimensions::Mat4
+                || accessor.data_type() != DataType::F32
+                || accessor.count() != joints.len()
+            {
+                bail!("inverseBindMatrices must be one f32 MAT4 per joint");
+            }
+            let inverse_bind: Vec<_> = skin
+                .reader(|buffer| match buffer.source() {
+                    gltf::buffer::Source::Bin => Some(blob),
+                    gltf::buffer::Source::Uri(_) => None,
+                })
+                .read_inverse_bind_matrices()
+                .context("inverseBindMatrices data is out of bounds")?
+                .map(|matrix| Mat4::from_cols_array_2d(&matrix))
+                .collect();
+            if inverse_bind.len() != joints.len() || !inverse_bind.iter().all(Mat4::is_finite) {
+                bail!("inverseBindMatrices data is invalid");
+            }
+            Ok(Skin {
+                joints,
+                inverse_bind,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+
+    let mut mesh_skins = HashMap::new();
+    for (index, node) in nodes.iter().enumerate() {
+        let Some(mesh) = node.mesh else {
+            if node.skin.is_some() {
+                bail!("node {index} has a skin but no mesh");
+            }
+            continue;
+        };
+        if *mesh_skins.entry(mesh).or_insert(node.skin) != node.skin {
+            bail!("mesh {mesh} is used with more than one skin");
+        }
+        let influences = &meshes[mesh].influences;
+        match node.skin {
+            None if !influences.is_empty() => bail!("node {index} has joint data but no skin"),
+            None => {}
+            Some(_) if influences.is_empty() => {
+                bail!("node {index} has a skin but its mesh has no JOINTS_0/WEIGHTS_0")
+            }
+            Some(skin) => {
+                let count = skins[skin].joints.len();
+                if influences
+                    .iter()
+                    .flat_map(|influence| influence.joints)
+                    .any(|joint| usize::from(joint) >= count)
+                {
+                    bail!("mesh {mesh} references a joint outside its skin");
+                }
+            }
+        }
+    }
+    Ok(skins)
 }
 
 fn validate_manifest(manifest: &Manifest, dir: &Path, path: &Path) -> Result<()> {
@@ -526,6 +821,9 @@ fn validate_manifest(manifest: &Manifest, dir: &Path, path: &Path) -> Result<()>
             );
         }
     }
+    if !manifest.fallback.is_empty() {
+        bail!("manifest fallback must be empty in {}", path.display());
+    }
     Ok(())
 }
 
@@ -538,20 +836,6 @@ fn is_plain_filename(name: &str) -> bool {
         && Path::new(name).file_name().and_then(|value| value.to_str()) == Some(name)
 }
 
-fn resolve<'a>(manifest: &'a Manifest, name: &'a str) -> Result<&'a str> {
-    let mut key = name;
-    for _ in 0..=manifest.fallback.len() {
-        if let Some(clip) = manifest.animations.get(key) {
-            return Ok(clip);
-        }
-        key = manifest
-            .fallback
-            .get(key)
-            .with_context(|| format!("no animation or fallback for '{key}'"))?;
-    }
-    bail!("fallback cycle at '{name}'")
-}
-
 fn clip_index(
     manifest: &Manifest,
     name: &str,
@@ -559,14 +843,163 @@ fn clip_index(
     manifest_path: &Path,
     glb_path: &Path,
 ) -> Result<usize> {
-    let clip = resolve(manifest, name)
-        .with_context(|| format!("resolving '{name}' in {}", manifest_path.display()))?;
+    let entry = manifest.animations.get(name).with_context(|| {
+        format!(
+            "no animation mapping for '{name}' in {}",
+            manifest_path.display()
+        )
+    })?;
+    let clip = match entry {
+        Entry::Clip(clip) => clip,
+        Entry::Spec(spec) => &spec.clip,
+    };
     clips.get(clip).copied().with_context(|| {
         format!(
             "'{name}' resolves to missing clip '{clip}' in {}",
             glb_path.display()
         )
     })
+}
+
+fn load_setup(
+    manifest: &Manifest,
+    nodes: &[Node],
+    skins: &[Skin],
+    clips: &[Clip],
+    clip_indices: &HashMap<String, usize>,
+) -> Result<Setup> {
+    let mut states = HashMap::new();
+    for (name, entry) in &manifest.animations {
+        let loaded = match entry {
+            Entry::Clip(clip) => {
+                if !clip_indices.contains_key(clip) {
+                    bail!("'{name}' resolves to missing clip '{clip}'");
+                }
+                continue;
+            }
+            Entry::Spec(spec) => load_spec(spec, nodes, clips, clip_indices)
+                .with_context(|| format!("animation object '{name}'"))?,
+        };
+        if let Some(state) = State::ALL.iter().find(|state| state.as_str() == name) {
+            states.insert(state.as_str(), loaded);
+        }
+    }
+
+    let pivot_y = manifest.pivot_y.unwrap_or(Setup::default().pivot_y);
+    if !pivot_y.is_finite() || !manifest.offset_y.is_finite() {
+        bail!("pivot_y and offset_y must be finite");
+    }
+    if let Some(name) = manifest
+        .anchors
+        .keys()
+        .find(|name| !ANCHORS.iter().any(|(known, _)| known == name))
+    {
+        bail!("unknown anchor '{name}'");
+    }
+    let mut anchors = [None; 4];
+    for (slot, (name, fallback)) in anchors.iter_mut().zip(ANCHORS) {
+        let (node_name, at) = match manifest.anchors.get(name) {
+            Some(spec) => (spec.node.as_str(), spec.at),
+            None => ("Head", fallback),
+        };
+        let Some(node) = nodes.iter().position(|node| node.name == node_name) else {
+            if manifest.anchors.contains_key(name) {
+                bail!("anchor '{name}' names missing node '{node_name}'");
+            }
+            continue;
+        };
+        let inverse_bind = skins.iter().find_map(|skin| {
+            let joint = skin.joints.iter().position(|&joint| joint == node)?;
+            Some(skin.inverse_bind[joint])
+        });
+        *slot = Some(Anchor {
+            node,
+            inverse_bind,
+            at: Vec3::from_array(at),
+        });
+    }
+
+    Ok(Setup {
+        pivot_y,
+        offset_y: manifest.offset_y,
+        states,
+        anchors,
+        effects: manifest.effects.clone(),
+    })
+}
+
+fn load_spec(
+    spec: &Spec,
+    nodes: &[Node],
+    clips: &[Clip],
+    clip_indices: &HashMap<String, usize>,
+) -> Result<(StateAnim, Overrides)> {
+    let mut segments = Vec::new();
+    for (index, piece) in std::iter::once(spec).chain(&spec.then).enumerate() {
+        if index > 0
+            && (!piece.then.is_empty()
+                || !piece.bones.is_empty()
+                || piece.root.curves().next().is_some())
+        {
+            bail!("'then' pieces may only set clip timing");
+        }
+        let clip = *clip_indices
+            .get(&piece.clip)
+            .with_context(|| format!("missing clip '{}'", piece.clip))?;
+        let length = clips[clip].duration;
+        let from = piece.from.unwrap_or(0.0);
+        let to = piece.to.unwrap_or(length);
+        let inside = |time: f32| time.is_finite() && (0.0..=length + 0.01).contains(&time);
+        if !inside(from) || !inside(to) || from >= to || !piece.hold_at.is_none_or(inside) {
+            bail!(
+                "times must lie inside clip '{}' (0..{length} s)",
+                piece.clip
+            );
+        }
+        let duration = piece.duration.unwrap_or(if piece.hold_at.is_some() {
+            length
+        } else {
+            to - from
+        });
+        if !duration.is_finite() || duration <= 0.0 {
+            bail!("duration must be positive");
+        }
+        segments.push(Segment {
+            clip,
+            from,
+            to,
+            hold_at: piece.hold_at,
+            reverse: piece.reverse,
+            duration,
+        });
+    }
+
+    let mut bones = Vec::new();
+    for (names, curves) in &spec.bones {
+        for name in names.split(',') {
+            let node = nodes
+                .iter()
+                .position(|node| node.name == name)
+                .with_context(|| format!("missing bone '{name}'"))?;
+            let rotation = [curves.rx.clone(), curves.ry.clone(), curves.rz.clone()];
+            bones.push(BoneOffset { node, rotation });
+        }
+    }
+    let depth = |mut node: usize| {
+        let mut depth = 0;
+        while let Some(parent) = nodes[node].parent {
+            node = parent;
+            depth += 1;
+        }
+        depth
+    };
+    bones.sort_by_key(|bone| depth(bone.node));
+
+    let bone_curves = bones.iter().flat_map(|bone| bone.rotation.iter().flatten());
+    if !spec.root.curves().chain(bone_curves).all(Curve::is_valid) {
+        bail!("curves need finite values and increasing key times");
+    }
+    Ok((StateAnim { segments, bones }, spec.root.clone()))
 }
 
 fn validate_document(gltf: &gltf::Gltf, path: &Path) -> Result<()> {
@@ -576,8 +1009,29 @@ fn validate_document(gltf: &gltf::Gltf, path: &Path) -> Result<()> {
             path.display()
         );
     }
-    if gltf.skins().next().is_some() {
-        bail!("skinned models are unsupported in {}", path.display());
+    for mesh in gltf.meshes() {
+        let name = mesh.name().unwrap_or("");
+        if mesh.weights().is_some() {
+            bail!("mesh '{name}' has morph weights in {}", path.display());
+        }
+        for primitive in mesh.primitives() {
+            if primitive.morph_targets().next().is_some() {
+                bail!("mesh '{name}' has morph targets in {}", path.display());
+            }
+            for (semantic, _) in primitive.attributes() {
+                use gltf::Semantic::{Joints, Normals, Positions, TexCoords, Weights};
+                if !matches!(
+                    semantic,
+                    Positions | Normals | TexCoords(0) | Joints(0) | Weights(0)
+                ) {
+                    bail!(
+                        "mesh '{name}' has unsupported attribute {} in {}",
+                        semantic.to_string(),
+                        path.display()
+                    );
+                }
+            }
+        }
     }
     if gltf
         .buffers()
@@ -640,7 +1094,7 @@ fn decode_png(bytes: &[u8]) -> Result<Texture> {
 
 #[cfg(test)]
 mod tests {
-    use super::{clip_index, is_plain_filename, load, resolve, validate_document, Manifest};
+    use super::{check_weights, clip_index, is_plain_filename, load, validate_document, Manifest};
     use std::collections::{BTreeMap, HashMap};
     use std::path::Path;
 
@@ -649,7 +1103,6 @@ mod tests {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models/voxel-chicken");
         let model = load(&dir).unwrap();
         assert_eq!(model.state_clips.len(), catcursor_core::State::ALL.len());
-        assert!(model.fallback_states.contains(&"sleep"));
         assert_eq!(model.texture.width, 256);
         assert_eq!(model.texture.height, 256);
         assert_eq!(
@@ -662,6 +1115,20 @@ mod tests {
                 .t,
             glam::Vec3::ZERO
         );
+        for node in &model.nodes {
+            assert!(
+                node.rest.r.dot(glam::Quat::IDENTITY).abs() > 1.0 - 1e-5,
+                "node '{}' rest rotation should be identity, got {:?}",
+                node.name,
+                node.rest.r
+            );
+            assert!(
+                node.rest.s.abs_diff_eq(glam::Vec3::ONE, 1e-5),
+                "node '{}' rest scale should be unit, got {:?}",
+                node.name,
+                node.rest.s
+            );
+        }
         assert!(
             model
                 .nodes
@@ -696,15 +1163,57 @@ mod tests {
         );
 
         let clip = |state| model.clips[model.state_clips[state]].name.as_str();
-        assert_eq!(clip("idle"), "Idle");
-        assert_eq!(clip("walk"), "Walk");
-        assert_eq!(clip("run"), "Walk");
-        assert_eq!(clip("paw_both"), "Flap");
+        for (state, expected) in [
+            ("idle", "Idle"),
+            ("walk", "Move"),
+            ("run", "Walk"),
+            ("sit", "Sit"),
+            ("lie_down", "LieDown"),
+            ("sleep", "Rest"),
+            ("wake", "Wake"),
+            ("paw_left", "LeftClick"),
+            ("paw_right", "RightClick"),
+            ("paw_both", "MiddleClick"),
+            ("spin_fall", "ShakeHard"),
+            ("purr_turn", "ShakeGentle"),
+            ("stretch", "Stretch"),
+            ("meow", "Meow"),
+            ("roll", "Roll"),
+            ("hiss", "Hiss"),
+            ("confuse", "Confuse"),
+            ("scroll_up", "ScrollUp"),
+            ("scroll_down", "ScrollDown"),
+            ("volume", "Volume"),
+            ("load", "Load"),
+            ("drag", "Drag"),
+        ] {
+            assert_eq!(clip(state), expected, "state {state}");
+        }
+        let clips_by_name: HashMap<_, _> = model
+            .clips
+            .iter()
+            .enumerate()
+            .map(|(index, clip)| (clip.name.clone(), index))
+            .collect();
+        let manifest_bytes = std::fs::read(dir.join("manifest.json")).unwrap();
+        let manifest: super::Manifest = serde_json::from_slice(&manifest_bytes).unwrap();
+        assert_eq!(
+            model.clips[clip_index(
+                &manifest,
+                "flap",
+                &clips_by_name,
+                &dir.join("manifest.json"),
+                &dir.join("model.glb")
+            )
+            .unwrap()]
+            .name,
+            "Flap"
+        );
     }
 
     #[test]
-    fn manifest_fallback_resolution_rejects_missing_entries_and_cycles() {
-        let mut manifest = Manifest {
+    fn clip_mapping_requires_a_direct_animation_entry() {
+        let manifest = Manifest {
             id: "fixture".into(),
             name: "fixture".into(),
             species: "fixture".into(),
@@ -715,20 +1224,21 @@ mod tests {
             scale: 1.0,
             required_animations: vec![],
             optional_animations: vec![],
-            animations: BTreeMap::from([("idle".into(), "Idle".into())]),
-            fallback: BTreeMap::from([("sit".into(), "idle".into())]),
+            animations: BTreeMap::from([("idle".into(), super::Entry::Clip("Idle".into()))]),
+            fallback: BTreeMap::new(),
+            pivot_y: None,
+            offset_y: 0.0,
+            anchors: BTreeMap::new(),
+            effects: Default::default(),
         };
-        assert_eq!(resolve(&manifest, "sit").unwrap(), "Idle");
-        assert!(resolve(&manifest, "missing").is_err());
-        manifest.fallback = BTreeMap::from([
-            ("sit".into(), "sleep".into()),
-            ("sleep".into(), "sit".into()),
-        ]);
-        assert!(resolve(&manifest, "sit")
-            .unwrap_err()
-            .to_string()
-            .contains("cycle"));
-        manifest.fallback.clear();
+        assert!(clip_index(
+            &manifest,
+            "sit",
+            &HashMap::from([("Idle".to_owned(), 0)]),
+            Path::new("manifest.json"),
+            Path::new("model.glb")
+        )
+        .is_err());
         assert!(clip_index(
             &manifest,
             "idle",
@@ -742,12 +1252,57 @@ mod tests {
     }
 
     #[test]
-    fn skinned_gltf_documents_are_rejected() {
-        let bytes = br#"{"asset":{"version":"2.0"},"skins":[{"joints":[]}]}"#;
-        let gltf = gltf::Gltf::from_slice_without_validation(bytes).unwrap();
-        let error = validate_document(&gltf, Path::new("skinned.glb")).unwrap_err();
-        assert!(error.to_string().contains("skinned models are unsupported"));
-        assert!(error.to_string().contains("skinned.glb"));
+    fn manifest_accepts_clip_names_and_objects_but_not_an_object_without_a_clip() {
+        let parse = |entry: &str| {
+            serde_json::from_str::<Manifest>(&format!(
+                r#"{{"id":"a","name":"a","species":"a","version":1,"glb":"g","license":"l",
+                "preview":"p","scale":1,"required_animations":[],"optional_animations":[],
+                "animations":{{"idle":"Idle","sit":{entry}}},"fallback":{{}}}}"#
+            ))
+        };
+        assert!(parse(r#""Sit""#).is_ok());
+        assert!(parse(r#"{"clip":"Sit","hold_at":0.3,"reverse":true}"#).is_ok());
+        let error = parse(r#"{"hold_at":0.3}"#).err().unwrap().to_string();
+        assert!(error.contains("missing field `clip`"), "{error}");
+        assert!(parse(r#"{"clip":"Sit","speed":2}"#).is_err());
+    }
+
+    #[test]
+    fn skinned_fox_package_loads_and_every_brain_state_resolves() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models/fox");
+        let model = load(&dir).unwrap();
+        assert_eq!(model.state_clips.len(), catcursor_core::State::ALL.len());
+        assert_eq!(model.clips.len(), 12);
+        assert_eq!(model.skins.len(), 1);
+        let node = model.nodes.iter().find(|node| node.skin.is_some()).unwrap();
+        let mesh = &model.meshes[node.mesh.unwrap()];
+        assert_eq!(mesh.influences.len(), mesh.vertices.len());
+        let clip = |state| model.clips[model.state_clips[state]].name.as_str();
+        assert_eq!(clip("run"), "Gallop");
+        assert_eq!(clip("lie_down"), "Death");
+    }
+
+    #[test]
+    fn morph_targets_and_extra_attributes_are_rejected() {
+        for (primitive, expected) in [
+            (r#"{"attributes":{},"targets":[{}]}"#, "morph targets"),
+            (r#"{"attributes":{"JOINTS_1":0}}"#, "JOINTS_1"),
+        ] {
+            let json = format!(
+                r#"{{"asset":{{"version":"2.0"}},"accessors":[{{"componentType":5121,"count":1,"type":"VEC4"}}],"meshes":[{{"primitives":[{primitive}]}}]}}"#
+            );
+            let gltf = gltf::Gltf::from_slice_without_validation(json.as_bytes()).unwrap();
+            let error = validate_document(&gltf, Path::new("bad.glb")).unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn skin_weights_must_be_normalized() {
+        assert!(check_weights([0.5, 0.25, 0.25, 0.0]).is_ok());
+        for bad in [[0.5, 0.0, 0.0, 0.0], [1.5, -0.5, 0.0, 0.0], [f32::NAN; 4]] {
+            assert!(check_weights(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

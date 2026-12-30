@@ -49,12 +49,12 @@ catcursor sound off >/dev/null
 sleep 3
 head -c 40000 /dev/zero | paplay --raw
 sleep 0.4
-check "playing audio alone does not meow" eval '! is state meow'
+check "playing audio alone does not meow" eval '! is state volume'
 pactl set-sink-volume test 30%
-check "volume change meows" wait_for 'is state meow'
+check "volume change meows" wait_for 'is state volume'
 sleep 3
 pactl set-sink-mute test 1
-check "mute change meows" wait_for 'is state meow'
+check "mute change meows" wait_for 'is state volume'
 catcursor pause >/dev/null; sleep 0.3
 pactl set-sink-mute test 0; sleep 0.8
 check "volume change does not wake a paused cat" is paused true

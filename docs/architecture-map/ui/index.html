@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Architecture map</title>
+  <!-- ARCH:STYLES -->
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="Catcursor architecture map overview">
+      <span class="brand-mark" aria-hidden="true">⌘</span>
+      <span><strong>catcursor</strong><small>Architecture map</small></span>
+    </a>
+    <div class="search-wrap">
+      <label class="sr-only" for="search">Search modules, code, files, or libraries</label>
+      <input id="search" type="search" placeholder="Search modules, files, functions, libraries…" autocomplete="off">
+      <kbd>/</kbd>
+      <div id="search-results" class="search-results" role="listbox" aria-label="Search results" hidden></div>
+    </div>
+    <div class="top-actions">
+      <label class="flow-picker">Flow
+        <select id="flow-picker" aria-label="Choose an architecture flow">
+          <option value="">Choose a flow…</option>
+        </select>
+      </label>
+      <button id="theme-toggle" class="icon-button" type="button" aria-label="Toggle color theme" title="Toggle color theme">◐</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="viewbar">
+      <nav id="breadcrumbs" class="breadcrumbs" aria-label="Breadcrumb"></nav>
+      <div class="view-actions">
+        <span id="hidden-count" class="hidden-count"></span>
+        <button id="expand-all" class="quiet-button" type="button">Expand all</button>
+        <button id="collapse-all" class="quiet-button" type="button">Collapse all</button>
+      </div>
+    </div>
+
+    <div class="workspace">
+      <section class="graph-column" aria-label="Architecture diagram">
+        <div class="toolbar">
+          <div class="graph-title">
+            <h1 id="view-title">System overview</h1>
+            <p id="model-summary"></p>
+          </div>
+          <div class="graph-controls" aria-label="Graph controls">
+            <button id="zoom-out" type="button" class="icon-button" aria-label="Zoom out">−</button>
+            <button id="zoom-in" type="button" class="icon-button" aria-label="Zoom in">+</button>
+            <button id="fit-view" type="button" class="quiet-button">Fit view</button>
+          </div>
+        </div>
+
+        <div class="tool-panels">
+          <details class="tool-panel" id="filters-panel">
+            <summary>Filters <span id="filter-summary" class="muted"></span></summary>
+            <div class="filter-grid">
+              <label>Crate
+                <select id="crate-filter"><option value="">All crates</option></select>
+              </label>
+              <label>Platform
+                <select id="platform-filter"><option value="">All platforms</option></select>
+              </label>
+              <label>Runtime boundary
+                <select id="boundary-filter"><option value="">All boundaries</option></select>
+              </label>
+              <label>Linux-only
+                <select id="linux-filter">
+                  <option value="all">All components</option>
+                  <option value="only">Only Linux-only</option>
+                  <option value="hide">Hide Linux-only</option>
+                </select>
+              </label>
+              <button id="reset-filters" type="button" class="quiet-button">Reset filters</button>
+            </div>
+          </details>
+          <details class="tool-panel legend-panel">
+            <summary>Legend</summary>
+            <div id="legend-content" class="legend-content"></div>
+          </details>
+        </div>
+
+        <div class="graph-frame" id="graph-frame">
+          <svg id="architecture-graph" role="img" aria-label="Interactive catcursor architecture diagram" tabindex="0">
+            <title>catcursor architecture diagram</title>
+            <desc>Use the pointer to pan and zoom. Select a component or relationship for details.</desc>
+          </svg>
+          <div class="graph-hint">Drag to pan · Wheel to zoom · Select a node or connection</div>
+          <div id="empty-state" class="empty-state" hidden>No components match these filters.</div>
+        </div>
+        <section id="flow-view" class="flow-view" aria-live="polite" hidden></section>
+      </section>
+
+      <aside id="detail-panel" class="detail-panel" aria-label="Selection details" aria-live="polite">
+        <div class="detail-heading">
+          <div><p class="eyebrow">Details</p><h2 id="detail-title">Select a component</h2></div>
+          <button id="close-details" type="button" class="icon-button close-details" aria-label="Close details">×</button>
+        </div>
+        <div id="detail-content" class="detail-content">
+          <p class="empty-detail">Choose a node or relationship in the map to inspect its behavior, dependencies, citations, and tests.</p>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <dialog id="source-dialog" class="source-dialog" aria-labelledby="source-title">
+    <div class="source-heading">
+      <div><p class="eyebrow">Source citation</p><h2 id="source-title"></h2></div>
+      <div class="source-actions">
+        <button id="copy-reference" class="quiet-button" type="button">Copy reference</button>
+        <button id="close-source" class="icon-button" type="button" aria-label="Close source viewer">×</button>
+      </div>
+    </div>
+    <pre id="source-code" class="source-code" tabindex="0"></pre>
+  </dialog>
+
+  <!-- ARCH:DATA -->
+  <!-- ARCH:SCRIPTS -->
+</body>
+</html>

@@ -1,0 +1,237 @@
+[
+  {
+    "id": "cli", "name": "CLI front end", "kind": "component", "parent": null, "col": 0, "row": 1,
+    "crate": "catcursor", "boundary": "client", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "libraries": ["clap"],
+    "summary": {"text": "Parses the command line, then either runs the overlay, sends one control line to it, or performs a local action.", "cite": ["main.dispatch", "cli.struct"]},
+    "responsibility": [{"text": "Command dispatch: run, control commands, autostart and shell-hook help.", "cite": "main.dispatch"}],
+    "scope": [{"text": "Control subcommands do not touch the cat directly; they are socket clients.", "cite": ["main.dispatch", "ipc.client_send"]}],
+    "inputs": [{"text": "Argv: global flags --mute, --scale, --model, --replace-cursor, --backend, --paused and an optional subcommand.", "cite": ["cli.struct", "cli.command"]}],
+    "outputs": [{"text": "RunOpts for the daemon, or a protocol line such as 'react <event>' or 'scale <value>'.", "cite": ["cli.run_opts", "main.dispatch"]}],
+    "api": [{"text": "Cli::run_opts() and parse_scale() (accepts 0.5 to 3.0).", "cite": ["cli.run_opts", "cli.parse_scale"]}],
+    "internals": [
+      {"text": "main() prints any error as 'catcursor: …' and exits 1.", "cite": "main.entry"},
+      {"text": "install-shell only prints instructions.", "cite": "cli.shell_help"}
+    ],
+    "flow": [
+      {"text": "clap parses argv.", "cite": "main.dispatch"},
+      {"text": "No subcommand or 'run' starts overlay::run.", "cite": "main.dispatch"},
+      {"text": "Control subcommands call ipc::client_send; autostart calls autostart::set.", "cite": "main.dispatch"}
+    ],
+    "dependencies": [{"name": "clap", "text": "Derives the parser and validates values for sound, scale and autostart.", "cite": ["cli.command", "cli.struct"]}],
+    "failures": [
+      {"text": "Out-of-range or non-numeric scale is rejected with a message.", "cite": "cli.parse_scale"},
+      {"text": "--backend has no value parser, so an unrecognised value is not rejected; selection then treats it like neither 'gnome' nor 'x11'.", "cite": ["cli.backend", "linux.open"]}
+    ],
+    "tests": [{"text": "--model is global and reaches RunOpts.", "cite": "cli.test_model"}, {"text": "CLI rejects invalid scale and sound values.", "cite": "e2e.x11_ipc"}]
+  },
+  {
+    "id": "overlay", "name": "Overlay runtime", "kind": "component", "parent": null, "col": 2, "row": 1,
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "libraries": ["winit", "softbuffer", "raw-window-handle", "tiny-skia"],
+    "summary": {"text": "The daemon's main thread: starts the services, runs one frame loop and ties input, brain, renderer, audio and platform together.", "cite": "overlay.run"},
+    "responsibility": [{"text": "Own the platform backend, the CatBrain, the renderer and the audio handle for the life of the daemon.", "cite": "overlay.run"}],
+    "scope": [{"text": "Chooses the GNOME loop when the backend draws in the shell, otherwise the X11/winit loop.", "cite": "overlay.run_loop_select"}],
+    "inputs": [{"text": "RunOpts, IPC requests, tray lines, pointer samples and the volume-changed flag.", "cite": ["overlay.run", "overlay.drain"]}],
+    "outputs": [{"text": "Rendered frames, cursor visibility changes, sound cues and IPC replies.", "cite": ["overlay.gnome_loop", "overlay.x11_tick", "overlay.drain"]}],
+    "execution": [{"text": "Runs on the main thread. The IPC server, tray, XI2 reader and volume watcher run on their own threads and report through channels or shared memory.", "cite": ["overlay.run", "ipc.spawn_server", "tray.spawn", "linux.spawn_xi2", "linux.volume_watch"]}],
+    "flow": [
+      {"text": "Open the platform backend and load the renderer; either can fail the start.", "cite": "overlay.run"},
+      {"text": "Start the IPC server (refuses a second instance), then the tray.", "cite": "overlay.run"},
+      {"text": "Apply --mute and --paused; hide the pointer if --replace-cursor and not paused.", "cite": "overlay.run"},
+      {"text": "Run the selected frame loop until quit or error, then remove the socket.", "cite": "overlay.run_loop_select"}
+    ],
+    "dependencies": [
+      {"name": "catcursor-core", "text": "CatBrain decides behaviour; render() draws the 2D cat.", "cite": ["overlay.run", "overlay.renderer_impl"]},
+      {"name": "winit + softbuffer", "text": "X11 window and software present path.", "cite": ["overlay.x11_loop", "doc.present"]}
+    ],
+    "failures": [
+      {"text": "A render error hides the cat, restores the pointer and ends the daemon with the error.", "cite": ["overlay.gnome_render_error", "overlay.x11_tick"]},
+      {"text": "Recoverable frame-loop errors are printed once per distinct message.", "cite": "overlay.warnings"}
+    ],
+    "tests": [{"text": "Start, follow, pause, quit and pointer-restore checks against the installed package.", "cite": ["e2e.x11_window", "e2e.x11_pause_quit", "e2e.x11_pointer"]}],
+    "rationale": [{"text": "A small window that follows the cat keeps idle CPU low.", "cite": "doc.window"}]
+  },
+  {
+    "id": "overlay.startup", "name": "Startup and loop selection", "kind": "component", "parent": "overlay",
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": false,
+    "summary": {"text": "overlay::run builds every long-lived object and picks a frame loop.", "cite": "overlay.run"},
+    "responsibility": [{"text": "Construct the backend, renderer, channels, brain and audio in order.", "cite": "overlay.run"}],
+    "state": [{"text": "CatRenderer is Vector, or Model (Linux only).", "cite": "overlay.renderer"}],
+    "api": [{"text": "run(RunOpts) -> Result<()>.", "cite": "overlay.run"}],
+    "flow": [
+      {"text": "platform::open(backend).", "cite": "overlay.run"},
+      {"text": "CatRenderer::load(model).", "cite": "overlay.renderer_impl"},
+      {"text": "ipc::spawn_server(), tray::spawn(), CatBrain::new().", "cite": "overlay.run"},
+      {"text": "uses_shell_overlay() selects gnome_loop or x11_loop.", "cite": "overlay.run_loop_select"}
+    ],
+    "failures": [
+      {"text": "Requesting --model off Linux bails with a message.", "cite": "overlay.renderer_impl"},
+      {"text": "A model that cannot load stops startup before any window or socket; there is no 2D fallback.", "cite": ["overlay.run", "e2e.model_errors"]}
+    ],
+    "tests": [{"text": "Model failures exit nonzero and keep the pointer visible.", "cite": "e2e.model_errors"}]
+  },
+  {
+    "id": "overlay.x11loop", "name": "X11 frame loop", "kind": "component", "parent": "overlay",
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "libraries": ["winit", "softbuffer", "raw-window-handle"],
+    "summary": {"text": "A winit ApplicationHandler that ticks the brain and draws into a small override-redirect window.", "cite": "overlay.x11_loop"},
+    "responsibility": [{"text": "Create the overlay window and present one frame per due tick.", "cite": ["overlay.x11_resumed", "overlay.x11_tick"]}],
+    "state": [{"text": "App borrows platform, brain and renderer and owns the window, softbuffer surface, timers, window id and first fatal error.", "cite": "overlay.x11_loop"}],
+    "execution": [{"text": "Wakes with ControlFlow::WaitUntil: 16 ms normally, 80 ms when paused or asleep. Early X events do not tick.", "cite": "overlay.x11_tick"}],
+    "flow": [
+      {"text": "poll pointer, then drain IPC and tray events.", "cite": "overlay.x11_tick"},
+      {"text": "Add a volume reaction only if the cat is not paused.", "cite": "overlay.x11_tick"},
+      {"text": "brain.tick, play any sound cue, handle quit.", "cite": "overlay.x11_tick"},
+      {"text": "Toggle pointer visibility; when paused hide the window.", "cite": "overlay.x11_tick"},
+      {"text": "Otherwise render, resize and move the window, blit RGB, apply the X Shape mask.", "cite": ["overlay.x11_tick", "linux.x11_shape"]}
+    ],
+    "failures": [
+      {"text": "A pointer poll error records the error and exits the event loop.", "cite": "overlay.x11_tick"},
+      {"text": "Window or softbuffer creation failure panics (expect).", "cite": "overlay.x11_resumed"},
+      {"text": "Draw, shape and click-through failures are warnings; the loop continues.", "cite": ["overlay.x11_tick", "overlay.warnings"]},
+      {"text": "Non-Linux builds bail instead of running this loop.", "cite": "overlay.x11_stub"}
+    ],
+    "inferred": ["On the poll-error path the loop does not call set_cursor_hidden(false). Restoration is expected from the X server releasing XFixes state when the connection closes."],
+    "tests": [{"text": "Window follows the pointer, is shaped, and passes clicks through.", "cite": ["e2e.x11_window", "e2e.x11_input"]}]
+  },
+  {
+    "id": "overlay.gnomeloop", "name": "GNOME frame loop", "kind": "component", "parent": "overlay",
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "summary": {"text": "A sleep-based loop that sends PNG frames to the Shell extension.", "cite": "overlay.gnome_loop"},
+    "responsibility": [{"text": "Drive the brain and push frames without creating any window.", "cite": "overlay.gnome_loop"}],
+    "execution": [{"text": "Plain loop with thread::sleep: 16 ms normally, 80 ms when paused or asleep.", "cite": "overlay.gnome_loop"}],
+    "flow": [
+      {"text": "poll, drain events, add volume reaction, tick, play sound.", "cite": "overlay.gnome_loop"},
+      {"text": "On quit: hide the cat, restore the pointer, break.", "cite": "overlay.gnome_loop"},
+      {"text": "Paused: hide the overlay. Otherwise render, PNG-encode and present_png centred on the cat.", "cite": "overlay.gnome_loop"}
+    ],
+    "failures": [
+      {"text": "Errors from poll, PNG encoding or present_png return immediately; this path does not itself restore the pointer.", "cite": "overlay.gnome_loop"},
+      {"text": "The extension hides the cat and restores the pointer when the daemon's bus name vanishes.", "cite": ["gnome45.watch", "gnome43.watch"]}
+    ],
+    "tests": [{"text": "Show, pause, resume, kill and quit against a real Shell.", "cite": ["e2e.gnome_checks", "e2e.gnome_kill"]}]
+  },
+  {
+    "id": "overlay.events", "name": "Event drain and warnings", "kind": "component", "parent": "overlay",
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "summary": {"text": "Turns IPC requests and tray lines into ExternalEvents, answering each IPC client.", "cite": "overlay.drain"},
+    "responsibility": [{"text": "Answer 'status' and resolve 'sound toggle' using current brain state; parse everything else.", "cite": "overlay.drain"}],
+    "inputs": [{"text": "Receiver<IpcRequest> and Receiver<String> (tray), read with try_recv.", "cite": "overlay.drain"}],
+    "outputs": [{"text": "Vec<ExternalEvent> for the next tick, plus 'ok', 'ok state=…' or 'error …' replies.", "cite": "overlay.drain"}],
+    "flow": [{"text": "Drain IPC first (stopping at quit), then the tray.", "cite": "overlay.drain"}],
+    "failures": [{"text": "A parse error is returned to the client and changes nothing.", "cite": ["overlay.drain", "e2e.x11_ipc"]}],
+    "tests": [{"text": "Socket rejects bad values and applies reactions.", "cite": "e2e.x11_ipc"}]
+  },
+  {
+    "id": "core", "name": "catcursor-core", "kind": "component", "parent": null, "col": 3, "row": 1,
+    "crate": "catcursor-core", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "libraries": ["tiny-skia"],
+    "summary": {"text": "OS-free behaviour, 2D drawing and sound synthesis.", "cite": ["core.lib", "doc.core_rule"]},
+    "responsibility": [{"text": "Decide what the cat does, draw it, and synthesise its sounds, with no OS calls or I/O.", "cite": ["doc.core_rule", "core.lib"]}],
+    "scope": [{"text": "Modules: brain, draw, sound.", "cite": "core.lib"}],
+    "inputs": [{"text": "Input: pointer, buttons, scroll, dt, time, replace_cursor and events.", "cite": "brain.input"}],
+    "outputs": [{"text": "Frame (position, pose, state, sound cue, paused), pixmaps and WAV bytes.", "cite": ["brain.frame", "draw.render", "sound.wav_for"]}],
+    "dependencies": [{"name": "tiny-skia", "text": "The only dependency; rasterises the 2D cat.", "cite": "core.manifest"}],
+    "tests": [{"text": "Behaviour, drawing and WAV tests run without a display.", "cite": ["brain.test_inactivity", "draw.test_animation", "sound.test_wav"]}],
+    "rationale": [{"text": "A shared core keeps a later Windows port to platform code.", "cite": "doc.stack"}]
+  },
+  {
+    "id": "core.brain", "name": "brain: CatBrain", "kind": "component", "parent": "core",
+    "crate": "catcursor-core", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "summary": {"text": "Deterministic state machine advanced by CatBrain::tick with caller-supplied time.", "cite": "brain.tick"},
+    "responsibility": [{"text": "Chase the pointer, react to input and events, and produce the pose.", "cite": ["brain.tick", "brain.pose"]}],
+    "api": [{"text": "new(scale), tick(&Input) -> Frame, wants_quit(), paused(), state(); public scale and sound_on.", "cite": ["brain.struct", "brain.tick"]}],
+    "state": [
+      {"text": "17 states from Idle to Confuse.", "cite": "brain.state"},
+      {"text": "Position, facing, smoothed velocity, stillness timer, 1.2 s pointer sample window and reaction debounce.", "cite": ["brain.struct", "brain.tick"]}
+    ],
+    "internals": [
+      {"text": "Data types: Input, Frame, Pose, ExternalEvent, Buttons, SoundCue.", "cite": ["brain.input", "brain.frame", "brain.pose_struct", "brain.events", "brain.buttons", "brain.sound_cue"]},
+      {"text": "Busy states are not interrupted by walk, run or scroll roll.", "cite": ["brain.busy", "brain.react_pointer"]},
+      {"text": "Inactivity: sit after 1.6 s, lie down after 4.0 s, sleep after 6.5 s.", "cite": "brain.react_pointer"},
+      {"text": "Named reactions are debounced for 0.25 s, unpause the cat, and unknown names meow.", "cite": "brain.apply_event"},
+      {"text": "Shake detection: 3 fast reversals is hard (spin and fall), 3 reversals is gentle (purr).", "cite": "brain.detect_shake"}
+    ],
+    "flow": [
+      {"text": "Apply external events.", "cite": "brain.apply_event"},
+      {"text": "Clamp dt, smooth pointer velocity, record samples.", "cite": "brain.tick"},
+      {"text": "If not paused, react to clicks, scroll, shakes and stillness.", "cite": "brain.react_pointer"},
+      {"text": "Move toward the follow target (the hotspot with replace_cursor, else offset).", "cite": ["brain.follow", "brain.tick"]},
+      {"text": "Finish timed states, then compute the pose and return the Frame; sound is dropped when muted.", "cite": ["brain.advance", "brain.pose", "brain.tick"]}
+    ],
+    "failures": [{"text": "Scale is clamped to 0.5..3.0 and dt to 0..0.05.", "cite": ["brain.apply_event", "brain.tick"]}],
+    "tests": [{"text": "Inactivity ladder, speed, facing, clicks, shakes and named reactions via tick().", "cite": ["brain.test_inactivity", "brain.test_speed", "brain.test_facing", "brain.test_click", "brain.test_shake", "brain.test_reactions", "brain.test_cnf"]}]
+  },
+  {
+    "id": "core.draw", "name": "draw: 2D renderer", "kind": "component", "parent": "core",
+    "crate": "catcursor-core", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "libraries": ["tiny-skia"],
+    "summary": {"text": "Draws one Frame into a transparent RGBA pixmap.", "cite": "draw.render"},
+    "api": [{"text": "render(&Frame, scale) -> Pixmap; render_icon(size); CANVAS = 160.", "cite": ["draw.render", "draw.render_icon", "draw.canvas"]}],
+    "responsibility": [{"text": "Shadow, tail, body, head and effect overlays according to the pose.", "cite": "draw.render"}],
+    "internals": [{"text": "Scale is clamped and the image mirrors when facing left.", "cite": "draw.render"}],
+    "outputs": [{"text": "The tray uses render_icon; an example regenerates the PNG icon.", "cite": ["tray.new", "core.export_icon"]}],
+    "failures": [{"text": "Pixmap allocation failure panics (expect).", "cite": "draw.render"}],
+    "tests": [{"text": "Every reaction renders through its animation and has visible pixels.", "cite": ["draw.test_animation", "draw.test_visible"]}]
+  },
+  {
+    "id": "core.sound", "name": "sound: synthesis", "kind": "component", "parent": "core",
+    "crate": "catcursor-core", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "summary": {"text": "Synthesises a short WAV for each SoundCue.", "cite": "sound.wav_for"},
+    "api": [{"text": "wav_for(SoundCue) -> Vec<u8>.", "cite": "sound.wav_for"}],
+    "responsibility": [{"text": "Generate original meow, purr, hiss, chirp, thump and wake audio in memory.", "cite": "sound.wav_for"}],
+    "internals": [{"text": "Samples are encoded as a WAV byte buffer.", "cite": "sound.encode"}],
+    "tests": [{"text": "Output has a RIFF/WAVE header.", "cite": "sound.test_wav"}]
+  },
+  {
+    "id": "ipc", "name": "IPC control channel", "kind": "component", "parent": null, "col": 1, "row": 1,
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "libraries": ["interprocess", "libc"],
+    "summary": {"text": "Line-based local socket: one command and one reply per connection.", "cite": ["ipc.serve", "ipc.client_send"]},
+    "responsibility": [{"text": "Single-instance guard and transport between CLI clients and the frame loop.", "cite": ["ipc.spawn_server", "ipc.client_send"]}],
+    "inputs": [{"text": "'react <event>', pause, resume, toggle, quit, sound on|off|toggle, scale <n>, status.", "cite": ["ipc.parse_line", "overlay.drain"]}],
+    "outputs": [{"text": "'ok', 'ok state=…', or 'error <reason>'.", "cite": ["overlay.drain", "ipc.serve"]}],
+    "api": [{"text": "spawn_server(), client_send(), parse_line(), remove_socket(), socket_label().", "cite": ["ipc.spawn_server", "ipc.client_send", "ipc.parse_line", "ipc.remove_socket", "ipc.socket_label"]}],
+    "rationale": [{"text": "interprocess gives a Unix socket on Linux and a named pipe on Windows.", "cite": "doc.ipc"}],
+    "dependencies": [{"name": "interprocess", "text": "Cross-platform local sockets.", "cite": "ipc.spawn_server"}],
+    "failures": [{"text": "A live socket means another instance is running and start-up fails.", "cite": "ipc.spawn_server"}],
+    "tests": [{"text": "Invalid values are rejected; a second instance is refused.", "cite": ["ipc.test_invalid", "e2e.x11_window"]}]
+  },
+  {
+    "id": "ipc.server", "name": "Socket server thread", "kind": "component", "parent": "ipc",
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "summary": {"text": "The 'catcursor-ipc' thread forwards each line to the frame loop and waits for its reply.", "cite": ["ipc.spawn_server", "ipc.serve"]},
+    "responsibility": [{"text": "Accept connections one at a time.", "cite": "ipc.serve"}],
+    "state": [{"text": "IpcRequest carries the line and a per-request reply Sender.", "cite": "ipc.request"}],
+    "execution": [{"text": "Dedicated named thread; replies come back over an mpsc channel.", "cite": ["ipc.spawn_server", "ipc.serve"]}],
+    "flow": [
+      {"text": "Probe the socket, delete a stale file, bind.", "cite": "ipc.spawn_server"},
+      {"text": "Read one line, send IpcRequest, wait up to 2 s, write the reply.", "cite": "ipc.serve"},
+      {"text": "The socket file is removed after the frame loop ends.", "cite": ["overlay.run_loop_select", "ipc.remove_socket"]}
+    ],
+    "failures": [
+      {"text": "No reply within 2 s yields 'error timeout'.", "cite": "ipc.serve"},
+      {"text": "A killed daemon leaves a stale file that the next start replaces.", "cite": ["ipc.spawn_server", "e2e.x11_pointer"]}
+    ],
+    "inferred": ["Access control relies on filesystem permissions of XDG_RUNTIME_DIR; the code performs no peer authentication."],
+    "tests": [{"text": "Socket removed on clean exit.", "cite": "e2e.x11_pause_quit"}]
+  },
+  {
+    "id": "ipc.client", "name": "Socket client", "kind": "component", "parent": "ipc",
+    "crate": "catcursor", "boundary": "client", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "summary": {"text": "client_send writes one line, prints the reply and exits 1 on an error reply.", "cite": "ipc.client_send"},
+    "api": [{"text": "client_send(&str) -> Result<()>.", "cite": "ipc.client_send"}],
+    "failures": [{"text": "'overlay is not running' when nothing is listening.", "cite": "ipc.client_send"}],
+    "tests": [{"text": "Client fails when no daemon runs.", "cite": "e2e.x11_pause_quit"}]
+  },
+  {
+    "id": "ipc.protocol", "name": "Protocol parser", "kind": "component", "parent": "ipc",
+    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "summary": {"text": "parse_line maps text to ExternalEvent and rejects invalid sound or scale values.", "cite": "ipc.parse_line"},
+    "api": [{"text": "parse_line(&str) -> Result<ExternalEvent, String>.", "cite": "ipc.parse_line"}],
+    "internals": [{"text": "An unknown command word becomes a reaction; 'react' without a name meows.", "cite": "ipc.parse_line"}],
+    "failures": [{"text": "Empty command and bad values return errors, never defaults.", "cite": ["ipc.parse_line", "ipc.test_invalid"]}],
+    "tests": [{"text": "Invalid values are rejected.", "cite": "ipc.test_invalid"}]
+  }
+]

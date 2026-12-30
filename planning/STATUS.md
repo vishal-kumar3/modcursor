@@ -118,9 +118,39 @@ Baseline release binary: 6,355,584 bytes. Existing `.deb`: 1,988,776 bytes.
 - Platform follow-up: Windows backend; native Wayland pointer support outside GNOME; other
   compositors remain XWayland best-effort.
 
+## Motion expansion
+
+- Slow pointer movement enters `Walk` at 6 px/s instead of 20 px/s.
+- `Walk` is held for 0.35 s of near-stationary movement before returning to `Idle`.
+- Smoothed pointer velocity drives locomotion cadence, stride amplitude, and Walk/Run clip speed.
+- The model turns with the filtered cursor movement vector using the model's forward-axis offset.
+- Node-level procedural motion covers every brain state, including idle, locomotion, reactions,
+  sleep/wake, sit/lie, stretch, meow, hiss, and confusion.
+
+## Motion expansion verification
+
+- `cargo test --locked -p catcursor-core` passed.
+- Core speed/direction tests and model all-state motion/stride-scaling tests passed.
+- Hardware Vulkan model rendering passed; packaged X11 2D and llvmpipe 3D E2E checks passed.
+- The Debian package rebuilt successfully and `./tests/e2e/run.sh` passed with zero failures.
+- GNOME 43/46/48 passed in 2D and 3D with zero failures.
+
 ## Next concrete action
 
 Milestone 1 implementation and verification are complete. Before publishing, the owner must
 confirm the model's source-page CC BY 4.0 grant, export provenance/modifications, preview
 provenance, and visual approval. Deferred catalog, customization, import/export, marketplace,
 and animation-editor work remains out of scope.
+
+## Skinned fox
+
+Added `assets/models/fox/` (CC0, provisional state mapping) and CPU skinning for one-skin meshes.
+Core (27) and app (26) tests, the 3 headless GPU tests, clippy, fmt and `build-deb.sh` passed.
+The `tests/e2e/` suites were not run.
+
+## 3D animation overhaul (renderer)
+
+Added root channels, manifest clip pieces and bone offsets, 2D effects and the fox's per-state
+mapping. Unit and headless GPU tests, clippy and fmt pass; `tests/e2e/` was not run and live
+motion is unreviewed. Open: the brain's `LOAD_TIME` (1.5 s) and hiss (1.3 s) are shorter than the
+2.4 s and 1.6 s animations.
