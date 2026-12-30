@@ -10,6 +10,7 @@ if not set -q CATCURSOR_FISH_HOOKED
     function fish_command_not_found
         if command -q catcursor
             command catcursor react command-not-found >/dev/null 2>&1 &
+            disown $last_pid 2>/dev/null
         end
         if functions -q __catcursor_prev_cnf
             __catcursor_prev_cnf $argv
@@ -18,11 +19,13 @@ if not set -q CATCURSOR_FISH_HOOKED
         end
     end
 
-    if test "$CATCURSOR_HOOK_EXIT" = "1"
-        function __catcursor_on_exit --on-event fish_postexec
-            if test $status -ne 0
-                command catcursor react nonzero-exit >/dev/null 2>&1 &
-            end
+    # Report commands that fail; CATCURSOR_HOOK_EXIT=0 turns this off.
+    function __catcursor_on_exit --on-event fish_postexec
+        set -l code $status
+        if test $code -ne 0; and test "$CATCURSOR_HOOK_EXIT" != 0; and command -q catcursor
+            command catcursor react nonzero-exit $code >/dev/null 2>&1 &
+            # Otherwise `exit` can warn about still-active jobs.
+            disown $last_pid 2>/dev/null
         end
     end
 end

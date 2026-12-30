@@ -10,7 +10,7 @@ if [[ -z "${CATCURSOR_BASH_HOOKED:-}" ]]; then
 
   command_not_found_handle() {
     if command -v catcursor >/dev/null 2>&1; then
-      command catcursor react command-not-found >/dev/null 2>&1 &
+      (command catcursor react command-not-found >/dev/null 2>&1 &)
     fi
     if declare -F __catcursor_prev_cnf >/dev/null 2>&1; then
       __catcursor_prev_cnf "$@"
@@ -20,16 +20,19 @@ if [[ -z "${CATCURSOR_BASH_HOOKED:-}" ]]; then
     fi
   }
 
-  if [[ "${CATCURSOR_HOOK_EXIT:-}" == "1" ]]; then
-    __catcursor_prompt() {
-      local status=$?
-      if (( status != 0 )) && [[ -n "${CATCURSOR_LAST_CMD:-}" ]]; then
-        command catcursor react nonzero-exit >/dev/null 2>&1 &
-      fi
-      CATCURSOR_LAST_CMD=
-      return $status
-    }
-    PROMPT_COMMAND="__catcursor_prompt${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
-    trap 'CATCURSOR_LAST_CMD=$BASH_COMMAND' DEBUG
-  fi
+  # Report commands that fail; CATCURSOR_HOOK_EXIT=0 turns this off.
+  __catcursor_prompt() {
+    local status=$?
+    if (( ${CATCURSOR_RAN:-0} && status != 0 )) && [[ "${CATCURSOR_HOOK_EXIT:-1}" != "0" ]] &&
+      command -v catcursor >/dev/null 2>&1; then
+      # The subshell keeps job control messages off the terminal.
+      (command catcursor react nonzero-exit "$status" >/dev/null 2>&1 &)
+    fi
+    CATCURSOR_RAN=0
+    return $status
+  }
+  PROMPT_COMMAND="__catcursor_prompt${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+  # PS0 is expanded only when a command is about to run, so an empty Enter does not repeat.
+  CATCURSOR_PS0=x
+  PS0='${CATCURSOR_PS0:((CATCURSOR_RAN=1,0)):0}'"${PS0:-}"
 fi

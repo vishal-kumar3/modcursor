@@ -73,10 +73,11 @@ hooks=/usr/share/catcursor/shell
 drive() {
   local input=$1; shift
   : >/tmp/fake/calls
-  PATH="/tmp/fake:$PATH" CATCURSOR_HOOK_EXIT=1 \
+  PATH="/tmp/fake:$PATH" \
     timeout 30 python3 "$HERE/pty_shell.py" "$input" "$@" -i >"$OUT/shell.log" 2>&1
 }
 sent() { grep -qx "react $1" /tmp/fake/calls; }
+count() { grep -c . /tmp/fake/calls; }
 
 for shell in bash zsh fish; do
   case $shell in
@@ -90,8 +91,11 @@ no-such-command-xyz" "${args[@]}"
   cat "$OUT/shell.log" >"$OUT/shell-$shell.log"
   check "$shell: usual error is still printed" grep -qiE 'not found|unknown command' "$OUT/shell-$shell.log"
   drive "source $hooks/catcursor.$shell
-false" "${args[@]}"
-  check "$shell: failing command reacts" sent nonzero-exit
+false
+
+true" "${args[@]}"
+  check "$shell: failing command reacts with its code" sent "nonzero-exit 1"
+  check "$shell: an empty Enter does not repeat it" [ "$(count)" = 1 ]
   check "$shell: hook raises no errors" eval '! grep -qiE "read-only|syntax error" "$OUT/shell.log"'
 done
 

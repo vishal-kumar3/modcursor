@@ -15,10 +15,10 @@ pub struct Cli {
     pub mute: bool,
 
     /// Cat scale, 0.5 to 3.0
-    #[arg(long, global = true, default_value_t = 1.0, value_parser = parse_scale)]
-    pub scale: f32,
+    #[arg(long, global = true, value_parser = parse_scale)]
+    pub scale: Option<f32>,
 
-    /// Draw a 3D model instead of the 2D cat, e.g. voxel-chicken
+    /// Draw a 3D model instead of the 2D cat, e.g. voxel-chicken; "none" for the 2D cat
     #[arg(long, global = true)]
     pub model: Option<String>,
 
@@ -51,11 +51,27 @@ impl Cli {
 #[derive(Clone, Debug)]
 pub struct RunOpts {
     pub mute: bool,
-    pub scale: f32,
+    pub scale: Option<f32>,
     pub model: Option<String>,
     pub replace_cursor: bool,
     pub backend: String,
     pub paused: bool,
+}
+
+#[derive(Subcommand, Clone, Copy, Debug)]
+pub enum ConfigAction {
+    /// Write a commented file with the defaults
+    Init,
+    /// Say where the file is
+    Path,
+    /// Report mistakes in the file
+    Check,
+}
+
+#[derive(Subcommand, Clone, Copy, Debug)]
+pub enum HooksAction {
+    /// Source the hooks from your bash, zsh and fish startup files
+    Install,
 }
 
 #[derive(Subcommand, Debug)]
@@ -63,7 +79,21 @@ pub enum Command {
     /// Run the overlay (default)
     Run,
     /// Send a named reaction to the running overlay
-    React { event: String },
+    React {
+        event: String,
+        /// The exit code, for nonzero-exit
+        code: Option<i32>,
+    },
+    /// The config file: init, path or check
+    Config {
+        #[command(subcommand)]
+        action: ConfigAction,
+    },
+    /// Terminal reactions: install the shell hooks
+    Hooks {
+        #[command(subcommand)]
+        action: HooksAction,
+    },
     /// Hide the cat until resumed
     Pause,
     /// Show a paused cat again
@@ -105,14 +135,15 @@ pub fn parse_scale(value: &str) -> Result<f32, String> {
 pub fn print_shell_help() -> anyhow::Result<()> {
     println!(
         "\
-Opt-in shell hooks live in share/shell/. Source one from your rc file:
+`catcursor hooks install` sets up bash, zsh and fish for you.
+To do it by hand, source one of these from your rc file:
 
   bash:  source /usr/share/catcursor/shell/catcursor.bash
   zsh:   source /usr/share/catcursor/shell/catcursor.zsh
   fish:  source /usr/share/catcursor/shell/catcursor.fish
 
-They call `catcursor react command-not-found` in the background.
-Optional nonzero-exit hook: export CATCURSOR_HOOK_EXIT=1
+They report unknown and failing commands in the background.
+To report unknown commands only: export CATCURSOR_HOOK_EXIT=0
 "
     );
     Ok(())

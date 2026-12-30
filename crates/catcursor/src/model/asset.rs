@@ -1,4 +1,5 @@
 use super::anim::{BoneOffset, Segment, StateAnim};
+use super::ball;
 use super::effects;
 use super::root::{Curve, Overrides};
 use anyhow::{bail, Context, Result};
@@ -33,6 +34,39 @@ struct Manifest {
     anchors: BTreeMap<String, AnchorSpec>,
     #[serde(default)]
     effects: effects::Layout,
+    #[serde(default)]
+    ball: BallSpec,
+}
+
+/// How the model curls up; without it the mesh is only rounded off.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct BallSpec {
+    bones: BTreeMap<String, TuckSpec>,
+    roundness: Option<f32>,
+}
+
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct TuckSpec {
+    rx: f32,
+    ry: f32,
+    rz: f32,
+    #[serde(rename = "move")]
+    shift: [f32; 3],
+    scale: f32,
+}
+
+impl Default for TuckSpec {
+    fn default() -> Self {
+        Self {
+            rx: 0.0,
+            ry: 0.0,
+            rz: 0.0,
+            shift: [0.0; 3],
+            scale: 1.0,
+        }
+    }
 }
 
 /// A state's manifest mapping: a clip name, or an object with timing options.
@@ -113,6 +147,7 @@ pub struct Setup {
     /// Beak, left eye, right eye, head top.
     pub anchors: [Option<Anchor>; 4],
     pub effects: effects::Layout,
+    pub ball: ball::Setup,
 }
 
 impl Default for Setup {
@@ -123,6 +158,7 @@ impl Default for Setup {
             states: HashMap::new(),
             anchors: [None; 4],
             effects: Default::default(),
+            ball: Default::default(),
         }
     }
 }
@@ -925,7 +961,44 @@ fn load_setup(
         states,
         anchors,
         effects: manifest.effects.clone(),
+        ball: load_ball(&manifest.ball, nodes)?,
     })
+}
+
+fn load_ball(spec: &BallSpec, nodes: &[Node]) -> Result<ball::Setup> {
+    let mut tucks = Vec::new();
+    for (name, tuck) in &spec.bones {
+        let node = nodes
+            .iter()
+            .position(|node| &node.name == name)
+            .with_context(|| format!("ball: missing bone '{name}'"))?;
+        let values = [tuck.rx, tuck.ry, tuck.rz, tuck.scale];
+        if !values.iter().chain(&tuck.shift).all(|v| v.is_finite()) || tuck.scale <= 0.0 {
+            bail!("ball: bone '{name}' needs finite values and a positive scale");
+        }
+        tucks.push(ball::Tuck {
+            node,
+            rotation: [tuck.rx, tuck.ry, tuck.rz],
+            shift: Vec3::from_array(tuck.shift),
+            scale: tuck.scale,
+        });
+    }
+    tucks.sort_by_key(|tuck| depth(nodes, tuck.node));
+    let roundness = spec.roundness.unwrap_or(ball::Setup::default().roundness);
+    if !(0.0..=1.0).contains(&roundness) {
+        bail!("ball: roundness must be between 0 and 1");
+    }
+    Ok(ball::Setup { tucks, roundness })
+}
+
+/// Number of parents above a node.
+fn depth(nodes: &[Node], mut node: usize) -> usize {
+    let mut depth = 0;
+    while let Some(parent) = nodes[node].parent {
+        node = parent;
+        depth += 1;
+    }
+    depth
 }
 
 fn load_spec(
@@ -985,15 +1058,7 @@ fn load_spec(
             bones.push(BoneOffset { node, rotation });
         }
     }
-    let depth = |mut node: usize| {
-        let mut depth = 0;
-        while let Some(parent) = nodes[node].parent {
-            node = parent;
-            depth += 1;
-        }
-        depth
-    };
-    bones.sort_by_key(|bone| depth(bone.node));
+    bones.sort_by_key(|bone| depth(nodes, bone.node));
 
     let bone_curves = bones.iter().flat_map(|bone| bone.rotation.iter().flatten());
     if !spec.root.curves().chain(bone_curves).all(Curve::is_valid) {
@@ -1230,6 +1295,7 @@ mod tests {
             offset_y: 0.0,
             anchors: BTreeMap::new(),
             effects: Default::default(),
+            ball: Default::default(),
         };
         assert!(clip_index(
             &manifest,

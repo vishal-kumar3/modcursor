@@ -1,5 +1,8 @@
 //! Cat personality and chase logic. No OS calls.
 
+use crate::companion::{Companion, Rect};
+use crate::settings::Settings;
+use crate::shake;
 use std::f32::consts::TAU;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -18,6 +21,8 @@ pub enum ExternalEvent {
     Pause,
     Resume,
     TogglePause,
+    /// A shell command ended with this exit code.
+    Failed(i32),
     Sound(bool),
     Scale(f32),
     Quit,
@@ -32,6 +37,21 @@ pub enum SoundCue {
     Chirp,
     Thump,
     Wake,
+}
+
+impl SoundCue {
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "meow" => Self::Meow,
+            "meow_soft" => Self::MeowSoft,
+            "purr" => Self::Purr,
+            "hiss" => Self::Hiss,
+            "chirp" => Self::Chirp,
+            "thump" => Self::Thump,
+            "wake" => Self::Wake,
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,14 +83,34 @@ pub enum State {
 
 /// Where a resting cat sits relative to a visible pointer, in canvas pixels at scale 1.
 pub const FOLLOW_OFFSET: (f32, f32) = (18.0, 22.0);
-const SCROLL_TICK: f32 = 0.83;
-/// Typing ends this long after the last `typing` event.
-const TYPING_IDLE_TIME: f32 = 1.2;
-const VOLUME_TIME: f32 = 1.0;
-const LOAD_TIME: f32 = 2.4;
-const DRAG_DISTANCE: f32 = 24.0;
+/// Turns a ball may have left to roll when notches come in quickly.
+const MAX_QUEUED_TURNS: f32 = 3.0;
+/// Seconds to curl up into a ball, or to uncurl.
+const CURL_SECONDS: f32 = 0.12;
+
+/// A 3D model curled up and rolling.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ball {
+    /// 0 is the normal pose, 1 is a ball.
+    pub curl: f32,
+    /// Radians rolled; positive rolls forwards.
+    pub angle: f32,
+}
+
+/// A left click a 3D model is dashing to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Strike {
+    pub x: f32,
+    pub y: f32,
+    /// 0 is where the pet stands, 1 is with its beak on the point.
+    pub weight: f32,
+}
 
 impl State {
+    pub fn from_name(name: &str) -> Option<State> {
+        State::ALL.into_iter().find(|state| state.as_str() == name)
+    }
+
     pub const ALL: [State; 23] = [
         State::Idle,
         State::Walk,
@@ -221,6 +261,11 @@ pub struct Frame {
     pub state: State,
     pub sound: Option<SoundCue>,
     pub paused: bool,
+    /// Radians in screen coordinates from the pet to what it looks at. Set only for a pet
+    /// with a body (see [`CatBrain::set_body`]), where `x`, `y` is that body's centre.
+    pub aim: Option<f32>,
+    pub strike: Option<Strike>,
+    pub ball: Option<Ball>,
 }
 
 #[derive(Clone, Debug)]
@@ -263,6 +308,20 @@ pub struct CatBrain {
     press_y: f32,
     scroll_accum: f32,
     last_typed: f32,
+    settings: Settings,
+    /// Radius in canvas pixels at scale 1 of a pet that keeps the pointer company.
+    body: Option<f32>,
+    screen: Option<Rect>,
+    companion: Companion,
+    aim: f32,
+    /// Pointer position and seconds since the left click being lunged at.
+    strike: Option<(f32, f32, f32)>,
+    spin: f32,
+    spin_left: f32,
+    curl: f32,
+    /// When a slow shake was first seen and is waiting to be confirmed.
+    shake_pending: Option<f32>,
+    dragging: bool,
 }
 
 impl CatBrain {
@@ -295,7 +354,39 @@ impl CatBrain {
             press_y: 0.0,
             scroll_accum: 0.0,
             last_typed: -10.0,
+            settings: Settings::default(),
+            body: None,
+            screen: None,
+            companion: Companion::default(),
+            aim: 0.0,
+            strike: None,
+            spin: 0.0,
+            spin_left: 0.0,
+            curl: 0.0,
+            shake_pending: None,
+            dragging: false,
         }
+    }
+
+    /// Use `settings` from now on. Scale and sound are left to the caller, which may have
+    /// changed them at run time.
+    pub fn set_settings(&mut self, settings: Settings) {
+        self.settings = settings;
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// Give the pet a body, `radius` canvas pixels at scale 1. It then moves on its own
+    /// around the pointer, turns to face it, lunges at clicks and rolls up on scroll.
+    pub fn set_body(&mut self, radius: f32) {
+        self.body = Some(radius);
+    }
+
+    /// The area a pet with a body should stay inside, if known.
+    pub fn set_screen(&mut self, screen: Option<Rect>) {
+        self.screen = screen;
     }
 
     pub fn wants_quit(&self) -> bool {
@@ -347,30 +438,43 @@ impl CatBrain {
 
         self.samples
             .push((input.time, input.pointer_x, input.pointer_y));
-        self.samples.retain(|s| input.time - s.0 < 1.2);
+        let window = self.settings.shake.window_seconds;
+        self.samples.retain(|s| input.time - s.0 < window);
 
+        if let Some((_, _, t)) = &mut self.strike {
+            *t += dt;
+        }
+        let mut motion = speed;
         if !self.paused {
+            if let Some(body) = self.body {
+                self.move_companion(input, body, dt);
+                if !input.replace_cursor {
+                    motion = self.companion.speed();
+                }
+            }
             if commanded_sleep {
                 self.prev_buttons = input.buttons;
                 self.velocity_x = 0.0;
                 self.velocity_y = 0.0;
-            } else if let Some(cue) = self.react_pointer(input, step, speed, dt) {
+            } else if let Some(cue) = self.react_pointer(input, step, motion, dt) {
                 sound = Some(cue);
             }
         }
 
-        let target = self.follow_target(input);
-        let follow = if self.state == State::Sleep { 0.0 } else { 1.0 };
-        let chase = match self.state {
-            State::Run => 14.0,
-            State::Walk => 8.0,
-            State::SpinFall | State::PurrTurn | State::Roll => 4.0,
-            _ => 6.0,
-        };
-        if follow > 0.0 {
-            let k = 1.0 - (-chase * dt).exp();
-            self.x += (target.0 - self.x) * k;
-            self.y += (target.1 - self.y) * k;
+        if self.body.is_none() {
+            let target = self.follow_target(input);
+            let follow = if self.state == State::Sleep { 0.0 } else { 1.0 };
+            let chase = match self.state {
+                State::Run => 14.0,
+                State::Walk => 8.0,
+                State::SpinFall | State::PurrTurn | State::Roll => 4.0,
+                _ => 6.0,
+            };
+            if follow > 0.0 {
+                let k = 1.0 - (-chase * dt).exp();
+                self.x += (target.0 - self.x) * k;
+                self.y += (target.1 - self.y) * k;
+            }
         }
 
         self.state_t += dt;
@@ -380,8 +484,11 @@ impl CatBrain {
             self.next_blink = 2.2 + (input.time * 1.7).sin().abs() * 2.0;
         }
 
-        self.advance_state(input.time, dt, speed);
-        let pose = self.pose(input, speed);
+        self.advance_state(input.time, dt, motion);
+        let pose = self.pose(input, motion);
+        let aim = self.body.map(|body| self.aim_at(input, body));
+        let strike = self.advance_strike();
+        let ball = self.roll_ball(dt);
         Frame {
             x: self.x,
             y: self.y,
@@ -389,7 +496,172 @@ impl CatBrain {
             state: self.state,
             sound: if self.sound_on { sound } else { None },
             paused: self.paused,
+            aim,
+            strike,
+            ball,
         }
+    }
+
+    fn move_companion(&mut self, input: &Input, body: f32, dt: f32) {
+        let pointer = (input.pointer_x, input.pointer_y);
+        let nudge = self.settings.follow.nudge;
+        if input.replace_cursor {
+            self.companion.track(pointer, nudge);
+            self.companion.pin(pointer);
+        } else if self.state == State::Sleep {
+            self.companion.track(pointer, nudge);
+            self.companion.halt();
+        } else {
+            let radius = body * self.scale * self.settings.shrink.size;
+            let pace = match self.state {
+                State::SpinFall | State::PurrTurn | State::Roll => 0.4,
+                _ => 1.0,
+            };
+            self.companion.step(
+                pointer,
+                dt,
+                radius,
+                &self.settings.follow,
+                self.screen,
+                pace,
+            );
+        }
+        (self.x, self.y) = (self.companion.x, self.companion.y);
+    }
+
+    /// Look at the pointer, or the way it is heading while the pet is on top of it.
+    fn aim_at(&mut self, input: &Input, body: f32) -> f32 {
+        if !matches!(self.state, State::Sleep | State::LieDown) {
+            let (x, y) = self
+                .strike
+                .map_or((input.pointer_x, input.pointer_y), |(x, y, _)| (x, y));
+            let (dx, dy) = (x - self.x, y - self.y);
+            let apart = !input.replace_cursor && dx.hypot(dy) > body * self.scale * 0.5;
+            self.aim = if apart {
+                dy.atan2(dx)
+            } else {
+                self.companion.heading()
+            };
+        }
+        self.aim
+    }
+
+    fn advance_strike(&mut self) -> Option<Strike> {
+        let (x, y, t) = self.strike?;
+        let click = &self.settings.click;
+        let ease = |u: f32| {
+            let u = u.clamp(0.0, 1.0);
+            u * u * (3.0 - 2.0 * u)
+        };
+        let back = t - click.reach_seconds - click.hold_seconds;
+        if back >= click.return_seconds {
+            self.strike = None;
+            return None;
+        }
+        let weight = if back > 0.0 {
+            1.0 - ease(back / click.return_seconds)
+        } else {
+            ease(t / click.reach_seconds)
+        };
+        Some(Strike { x, y, weight })
+    }
+
+    fn balls_up(&self) -> bool {
+        self.body.is_some() && self.settings.scroll.ball
+    }
+
+    /// Queue one turn of the ball; `direction` is 1 forwards, -1 backwards.
+    fn add_turn(&mut self, direction: f32) {
+        if !self.balls_up() {
+            return;
+        }
+        if self.spin_left * direction > 0.0 {
+            self.spin_left = direction * (self.spin_left.abs() + TAU).min(MAX_QUEUED_TURNS * TAU);
+        } else {
+            // Finish upright, turning the new way.
+            let angle = self.spin.rem_euclid(TAU);
+            let done = !(1e-3..=TAU - 1e-3).contains(&angle);
+            self.spin_left = direction
+                * if done {
+                    TAU
+                } else if direction > 0.0 {
+                    TAU - angle
+                } else {
+                    angle
+                };
+        }
+    }
+
+    fn roll_ball(&mut self, dt: f32) -> Option<Ball> {
+        let rolling = self.balls_up() && matches!(self.state, State::ScrollUp | State::ScrollDown);
+        if rolling {
+            self.curl = (self.curl + dt / CURL_SECONDS).min(1.0);
+            let scroll = &self.settings.scroll;
+            let turns = (self.spin_left.abs() / TAU).max(1.0) * scroll.turns_per_second;
+            let step =
+                (turns.min(scroll.max_turns_per_second) * TAU * dt).min(self.spin_left.abs());
+            let step = step * self.spin_left.signum();
+            self.spin += step;
+            self.spin_left -= step;
+            if self.spin_left.abs() < 1e-3 {
+                self.spin_left = 0.0;
+            }
+        } else {
+            self.curl = (self.curl - dt / CURL_SECONDS).max(0.0);
+            self.spin_left = 0.0;
+            let upright = (self.spin / TAU).round() * TAU;
+            self.spin += (upright - self.spin) * (dt * 20.0).min(1.0);
+        }
+        (self.curl > 0.0).then_some(Ball {
+            curl: self.curl,
+            angle: self.spin,
+        })
+    }
+
+    /// The animation an outside event plays; `None` when it is set to `none`.
+    fn event_state(&self, name: &str) -> Option<State> {
+        let reactions = &self.settings.reactions;
+        let mapped = match name {
+            _ if self.settings.custom.contains_key(name) => &self.settings.custom[name],
+            "command-not-found" | "cnf" | "hiss" => &reactions.command_not_found,
+            "nonzero-exit" | "fail" | "confuse" => &reactions.command_failed,
+            "volume" => &reactions.volume,
+            "shake" | "hard" => &reactions.fast_shake,
+            "purr" | "gentle" => &reactions.slow_shake,
+            _ => {
+                return Some(match name {
+                    "load" => State::Load,
+                    "stretch" => State::Stretch,
+                    "sleep" => State::Sleep,
+                    "wake" => State::Wake,
+                    "roll" => State::Roll,
+                    "paw-left" | "left" => State::PawLeft,
+                    "paw-right" | "right" => State::PawRight,
+                    "paw-both" | "middle" | "flap" => State::PawBoth,
+                    _ => State::Meow,
+                })
+            }
+        };
+        Settings::state(mapped)
+    }
+
+    fn react(&mut self, name: &str, time: f32) -> Option<SoundCue> {
+        let state = self.event_state(name)?;
+        if time - self.last_react < 0.25 {
+            return None;
+        }
+        self.last_react = time;
+        self.paused = false;
+        if state == State::Roll {
+            self.roll_v = 8.0;
+        }
+        self.restart(state);
+        match state {
+            State::ScrollUp => self.add_turn(-1.0),
+            State::ScrollDown => self.add_turn(1.0),
+            _ => {}
+        }
+        self.settings.sound_for(state)
     }
 
     fn apply_event(&mut self, ev: &ExternalEvent, time: f32) -> Option<SoundCue> {
@@ -403,64 +675,10 @@ impl CatBrain {
             // Handled apart from other reactions: it repeats while keys are
             // pressed, so it must not unpause or use up their cooldown.
             ExternalEvent::React(name) if name == "typing" => self.typed(time),
-            ExternalEvent::React(name) => {
-                if time - self.last_react < 0.25 {
-                    return None;
-                }
-                self.last_react = time;
-                self.paused = false;
-                match name.as_str() {
-                    "command-not-found" | "cnf" | "hiss" => {
-                        self.restart(State::Hiss);
-                        return Some(SoundCue::Hiss);
-                    }
-                    "nonzero-exit" | "fail" | "confuse" => {
-                        self.restart(State::Confuse);
-                        return Some(SoundCue::Chirp);
-                    }
-                    "meow" => {
-                        self.restart(State::Meow);
-                        return Some(SoundCue::Meow);
-                    }
-                    "volume" => {
-                        self.restart(State::Volume);
-                        return Some(SoundCue::Meow);
-                    }
-                    "load" => self.restart(State::Load),
-                    "shake" | "hard" => {
-                        self.restart(State::SpinFall);
-                        return Some(SoundCue::MeowSoft);
-                    }
-                    "purr" | "gentle" => {
-                        self.restart(State::PurrTurn);
-                        return Some(SoundCue::Purr);
-                    }
-                    "stretch" => self.restart(State::Stretch),
-                    "sleep" => self.restart(State::Sleep),
-                    "wake" => {
-                        self.restart(State::Wake);
-                        return Some(SoundCue::Wake);
-                    }
-                    "roll" => {
-                        self.roll_v = 8.0;
-                        self.restart(State::Roll);
-                    }
-                    "paw-left" | "left" => {
-                        self.restart(State::PawLeft);
-                        return Some(SoundCue::Thump);
-                    }
-                    "paw-right" | "right" => {
-                        self.restart(State::PawRight);
-                        return Some(SoundCue::Thump);
-                    }
-                    "paw-both" | "middle" | "flap" => {
-                        self.restart(State::PawBoth);
-                        return Some(SoundCue::Thump);
-                    }
-                    _ => {
-                        self.restart(State::Meow);
-                        return Some(SoundCue::Meow);
-                    }
+            ExternalEvent::React(name) => return self.react(name, time),
+            ExternalEvent::Failed(code) => {
+                if !self.settings.terminal.ignore_exit_codes.contains(code) {
+                    return self.react("nonzero-exit", time);
                 }
             }
         }
@@ -468,6 +686,9 @@ impl CatBrain {
     }
 
     fn typed(&mut self, time: f32) {
+        let Some(typing) = Settings::state(&self.settings.reactions.typing) else {
+            return;
+        };
         if self.paused {
             return;
         }
@@ -477,12 +698,20 @@ impl CatBrain {
             && (self.state.busy() || matches!(self.state, State::Roll | State::Drag));
         if !occupied {
             self.last_typed = time;
-            self.enter(State::Typing);
+            self.enter(typing);
         }
+    }
+
+    /// Play the animation mapped to an input; returns its sound.
+    fn play(&mut self, name: &str) -> Option<(State, Option<SoundCue>)> {
+        let state = Settings::state(name)?;
+        self.restart(state);
+        Some((state, self.settings.sound_for(state)))
     }
 
     fn react_pointer(&mut self, input: &Input, step: f32, speed: f32, dt: f32) -> Option<SoundCue> {
         let mut sound = None;
+        let movement = self.settings.movement;
         let sleeping = matches!(self.state, State::Sleep | State::LieDown | State::Sit);
         if step > 0.05 {
             self.still_t = 0.0;
@@ -491,11 +720,14 @@ impl CatBrain {
                     self.enter(State::Run);
                 } else {
                     self.enter(State::Wake);
-                    sound = Some(SoundCue::Wake);
+                    sound = self.settings.sound_for(State::Wake);
                 }
             } else if self.state == State::Sit && step > 4.0 {
                 self.enter(State::Idle);
             }
+        } else if self.body.is_some() && speed > movement.walk_speed {
+            // The pet is still catching up.
+            self.still_t = 0.0;
         } else {
             self.still_t += dt;
         }
@@ -507,25 +739,41 @@ impl CatBrain {
         let middle_pressed =
             input.buttons.middle_pressed || (input.buttons.middle && !self.prev_buttons.middle);
         let clicked = left_pressed || right_pressed || middle_pressed;
+        let reactions = self.settings.reactions.clone();
         if left_pressed {
             self.press_x = input.pointer_x;
             self.press_y = input.pointer_y;
-            self.restart(State::PawLeft);
-            sound = Some(SoundCue::Thump);
+            if let Some((_, cue)) = self.play(&reactions.left_click) {
+                sound = cue;
+                if self.body.is_some() && self.settings.click.lunge {
+                    self.strike = Some((input.pointer_x, input.pointer_y, 0.0));
+                }
+            }
         } else if right_pressed {
-            self.restart(State::PawRight);
-            sound = Some(SoundCue::Thump);
+            if let Some((_, cue)) = self.play(&reactions.right_click) {
+                sound = cue;
+            }
         } else if middle_pressed {
-            self.restart(State::PawBoth);
-            sound = Some(SoundCue::Thump);
+            if let Some((_, cue)) = self.play(&reactions.middle_click) {
+                sound = cue;
+            }
         }
+        let drag = Settings::state(&reactions.drag);
         if input.buttons.left {
             let moved = (input.pointer_x - self.press_x).hypot(input.pointer_y - self.press_y);
-            if moved > DRAG_DISTANCE && self.state != State::Drag {
-                self.enter(State::Drag);
+            if let Some(drag) = drag {
+                let again = !self.dragging || self.settings.duration(drag).is_none();
+                if moved > self.settings.click.drag_distance && self.state != drag && again {
+                    self.dragging = true;
+                    self.strike = None;
+                    self.enter(drag);
+                }
             }
-        } else if self.prev_buttons.left && self.state == State::Drag {
-            self.enter(State::Idle);
+        } else if self.dragging {
+            self.dragging = false;
+            if Some(self.state) == drag {
+                self.enter(State::Idle);
+            }
         }
         self.prev_buttons = input.buttons;
 
@@ -535,64 +783,60 @@ impl CatBrain {
             self.scroll_accum = 0.0;
         }
         self.scroll_accum += input.scroll;
-        let scroll_state = if self.scroll_accum >= 1.0 {
-            Some(State::ScrollUp)
+        // Positive is up, which rolls the ball backwards.
+        let notch = if self.scroll_accum >= 1.0 {
+            Some((&reactions.scroll_up, 1.0))
         } else if self.scroll_accum <= -1.0 {
-            Some(State::ScrollDown)
+            Some((&reactions.scroll_down, -1.0))
         } else {
             None
         };
-        if let Some(state) = scroll_state {
+        if let Some((name, sign)) = notch {
             if !clicked {
-                self.scroll_accum -= if state == State::ScrollUp { 1.0 } else { -1.0 };
-                self.restart(state);
-            }
-        }
-
-        if !clicked && scroll_state.is_none() && !self.state.busy() {
-            if let Some(kind) = self.detect_shake() {
-                if input.time - self.last_shake > 1.2 {
-                    self.last_shake = input.time;
-                    match kind {
-                        Shake::Hard => {
-                            self.restart(State::SpinFall);
-                            sound = Some(SoundCue::MeowSoft);
-                        }
-                        Shake::Gentle => {
-                            self.restart(State::PurrTurn);
-                            sound = Some(SoundCue::Purr);
-                        }
+                self.scroll_accum -= sign;
+                if let Some((state, cue)) = self.play(name) {
+                    sound = cue.or(sound);
+                    if matches!(state, State::ScrollUp | State::ScrollDown) {
+                        self.add_turn(-sign);
                     }
                 }
             }
         }
 
-        if !self.state.busy() && self.state != State::Roll && self.state != State::Drag && !sleeping
-        {
-            if speed > 185.0 {
+        if !clicked && notch.is_none() {
+            if let Some(cue) = self.react_shake(input.time) {
+                sound = cue;
+            }
+        }
+
+        if !self.state.busy() && self.state != State::Roll && !self.dragging && !sleeping {
+            if speed > movement.run_speed {
                 self.enter_keep(State::Run);
-            } else if speed > 6.0 {
+            } else if speed > movement.walk_speed {
                 self.enter_keep(State::Walk);
-            } else if self.still_t > 0.35 && matches!(self.state, State::Walk | State::Run) {
+            } else if (self.body.is_some() || self.still_t > 0.35)
+                && matches!(self.state, State::Walk | State::Run)
+            {
                 self.enter(State::Idle);
             }
         }
 
+        let idle = self.settings.idle;
         if !self.state.busy()
             && matches!(
                 self.state,
                 State::Idle | State::Walk | State::Run | State::Sit
             )
         {
-            if self.still_t > 6.5 {
+            if self.still_t > idle.sleep_after {
                 if self.state != State::Sleep {
                     self.enter(State::Sleep);
                 }
-            } else if self.still_t > 4.0 {
+            } else if self.still_t > idle.lie_after {
                 if !matches!(self.state, State::LieDown | State::Sleep) {
                     self.enter(State::LieDown);
                 }
-            } else if self.still_t > 1.6 && self.state != State::Sit {
+            } else if self.still_t > idle.sit_after && self.state != State::Sit {
                 self.enter(State::Sit);
             }
         }
@@ -600,48 +844,35 @@ impl CatBrain {
         sound
     }
 
-    fn detect_shake(&self) -> Option<Shake> {
-        if self.samples.len() < 6 {
-            return None;
-        }
-        let mut reversals = 0;
-        let mut hard = 0;
-        // Option, because 0.0 is a real direction (straight down).
-        let mut prev_dir: Option<f32> = None;
-        for w in self.samples.windows(2) {
-            let dx = w[1].1 - w[0].1;
-            let dy = w[1].2 - w[0].2;
-            let dist = (dx * dx + dy * dy).sqrt();
-            if dist < 6.0 {
-                continue;
+    /// A slow shake waits a moment, so that one which turns fast is not taken for it.
+    fn react_shake(&mut self, time: f32) -> Option<Option<SoundCue>> {
+        let settings = &self.settings;
+        let found = shake::detect(&self.samples, &settings.shake);
+        let slow = Settings::state(&settings.reactions.slow_shake);
+        let fast = Settings::state(&settings.reactions.fast_shake);
+        let ready = !self.state.busy() && time - self.last_shake > settings.shake.cooldown_seconds;
+        let decide = settings.shake.decide_seconds;
+        let play = match found {
+            Some(shake::Kind::Fast) => {
+                self.shake_pending = None;
+                // It may still take over from the slow reaction.
+                fast.filter(|&fast| self.state != fast && (ready || Some(self.state) == slow))
             }
-            let dir = dx.atan2(dy);
-            if let Some(prev) = prev_dir {
-                let mut d = dir - prev;
-                while d > TAU / 2.0 {
-                    d -= TAU;
+            found => {
+                if found.is_some() && ready {
+                    self.shake_pending.get_or_insert(time);
                 }
-                while d < -TAU / 2.0 {
-                    d += TAU;
-                }
-                if d.abs() > 2.2 {
-                    reversals += 1;
-                    let dt = (w[1].0 - w[0].0).max(0.001);
-                    if dist / dt > 900.0 && dist > 40.0 {
-                        hard += 1;
-                    }
-                }
+                let due = self
+                    .shake_pending
+                    .is_some_and(|since| time - since >= decide);
+                slow.filter(|_| due && !self.state.busy())
             }
-            prev_dir = Some(dir);
-        }
-        // `samples` only holds the last 1.2 s, which bounds the shake window.
-        if hard >= 3 {
-            Some(Shake::Hard)
-        } else if reversals >= 3 {
-            Some(Shake::Gentle)
-        } else {
-            None
-        }
+        }?;
+        self.restart(play);
+        self.last_shake = time;
+        self.shake_pending = None;
+        self.samples.clear();
+        Some(self.settings.sound_for(play))
     }
 
     fn follow_target(&self, input: &Input) -> (f32, f32) {
@@ -674,22 +905,18 @@ impl CatBrain {
 
     fn advance_state(&mut self, time: f32, dt: f32, speed: f32) {
         let done = match self.state {
-            State::PawLeft | State::PawRight => self.state_t > 0.42,
-            State::PawBoth => self.state_t > 0.52,
-            State::SpinFall => self.state_t > 3.2,
-            State::PurrTurn => self.state_t > 2.4,
-            State::Stretch => self.state_t > 2.2,
-            State::Meow => self.state_t > 1.1,
-            State::ScrollUp | State::ScrollDown => self.state_t > SCROLL_TICK,
-            State::Volume => self.state_t > VOLUME_TIME,
-            State::Load => self.state_t > LOAD_TIME,
-            State::Wake => self.state_t > 1.6,
-            State::LieDown => self.state_t > 2.0,
-            State::Hiss => self.state_t > 1.6,
-            State::Confuse => self.state_t > 1.2,
-            State::Roll => self.state_t >= 1.0,
-            State::Typing => time - self.last_typed >= TYPING_IDLE_TIME,
-            _ => false,
+            State::Typing => {
+                let idle = self.settings.duration(State::Typing);
+                idle.is_some_and(|idle| time - self.last_typed >= idle)
+            }
+            State::ScrollUp | State::ScrollDown => {
+                let length = self.settings.duration(self.state);
+                self.spin_left == 0.0 && length.is_some_and(|length| self.state_t > length)
+            }
+            state => self
+                .settings
+                .duration(state)
+                .is_some_and(|length| self.state_t > length),
         };
         if self.state == State::LieDown && done {
             self.enter(State::Sleep);
@@ -722,7 +949,7 @@ impl CatBrain {
             );
         }
         p.facing = self.facing;
-        p.movement = (speed / 185.0).clamp(0.0, 1.0);
+        p.movement = (speed / self.settings.movement.run_speed).clamp(0.0, 1.0);
         p.state_time = self.state_t;
         p.look_x = (look_dx / 80.0).clamp(-1.0, 1.0);
         p.look_y = (look_dy / 80.0).clamp(-1.0, 1.0);
@@ -819,11 +1046,6 @@ impl CatBrain {
         }
         p
     }
-}
-
-enum Shake {
-    Gentle,
-    Hard,
 }
 
 fn paw_curve(u: f32) -> f32 {
@@ -1327,5 +1549,99 @@ mod tests {
         assert!(frame.pose.roll > 5.0);
         frame = brain.tick(&input(59.0 / 60.0, 10.0, 10.0));
         assert_eq!(frame.state, State::Idle);
+    }
+
+    fn pet() -> CatBrain {
+        let mut brain = CatBrain::new(1.0);
+        brain.set_body(50.0);
+        brain
+    }
+
+    /// Tick at 60 Hz from `t`, the pointer given by `at(tick)`; returns every frame.
+    fn run(brain: &mut CatBrain, t: f32, ticks: u32, at: impl Fn(u32) -> (f32, f32)) -> Vec<Frame> {
+        (1..=ticks)
+            .map(|i| {
+                let (x, y) = at(i);
+                brain.tick(&input(t + i as f32 / 60.0, x, y))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn pet_trails_the_pointer_without_covering_it() {
+        let mut brain = pet();
+        // Fast to the right, then still.
+        let moving = run(&mut brain, 0.0, 30, |i| (500.0 + 40.0 * i as f32, 500.0));
+        assert!(
+            1700.0 - moving[29].x > 150.0,
+            "left behind: {}",
+            moving[29].x
+        );
+        let rest = run(&mut brain, 0.5, 90, |_| (1700.0, 500.0)).pop().unwrap();
+        let gap = 1700.0 - rest.x;
+        // 40 px gap plus the radius at its shrunk size.
+        assert!((gap - 75.0).abs() < 1.0, "gap {gap}");
+        assert!(rest.aim.unwrap().abs() < 0.01, "faces the pointer");
+        let nudged = run(&mut brain, 2.0, 5, |_| (1690.0, 500.0));
+        assert_eq!(nudged[4].x, rest.x, "a nudge only turns the head");
+    }
+
+    #[test]
+    fn left_click_lunges_to_the_point_and_back() {
+        let mut brain = pet();
+        hold(&mut brain, 0.5, 300.0, 300.0);
+        let mut down = input(1.0, 300.0, 300.0);
+        down.buttons.left_pressed = true;
+        brain.tick(&down);
+        let frames = run(&mut brain, 1.0, 40, |_| (300.0, 300.0));
+        let strike = frames[11].strike.unwrap();
+        assert_eq!((strike.x, strike.y, strike.weight), (300.0, 300.0, 1.0));
+        assert!(frames[39].strike.is_none());
+    }
+
+    #[test]
+    fn scroll_rolls_a_ball_to_an_upright_stop() {
+        let mut brain = pet();
+        hold(&mut brain, 0.5, 300.0, 300.0);
+        let mut notch = input(1.0, 300.0, 300.0);
+        notch.scroll = -1.0;
+        brain.tick(&notch);
+        let frames = run(&mut brain, 1.0, 90, |_| (300.0, 300.0));
+        let ball = frames[30].ball.unwrap();
+        assert!(ball.curl == 1.0 && ball.angle > 1.0, "{ball:?}");
+        let turned = frames.iter().rev().find_map(|f| f.ball).unwrap().angle;
+        assert!((turned - TAU).abs() < 0.01, "one turn: {turned}");
+        assert!(frames[89].ball.is_none());
+    }
+
+    #[test]
+    fn a_very_fast_shake_is_dizzy_however_narrow() {
+        assert_eq!(shake(3.0, 40.0, 0.0, 1), State::SpinFall);
+    }
+
+    #[test]
+    fn configured_reactions_replace_the_defaults() {
+        let mut settings = Settings::default();
+        settings.reactions.left_click = "meow".into();
+        settings.reactions.right_click = "none".into();
+        let mut brain = CatBrain::new(1.0);
+        brain.set_settings(settings);
+        let mut right = input(0.0, 0.0, 0.0);
+        right.buttons.right_pressed = true;
+        assert_eq!(brain.tick(&right).state, State::Idle);
+        let mut left = input(0.1, 0.0, 0.0);
+        left.buttons.left_pressed = true;
+        assert_eq!(brain.tick(&left).state, State::Meow);
+    }
+
+    #[test]
+    fn failed_commands_confuse_unless_the_code_is_ignored() {
+        let mut brain = CatBrain::new(1.0);
+        let mut interrupted = input(1.0, 0.0, 0.0);
+        interrupted.events.push(ExternalEvent::Failed(130));
+        assert_eq!(brain.tick(&interrupted).state, State::Idle);
+        let mut failed = input(1.1, 0.0, 0.0);
+        failed.events.push(ExternalEvent::Failed(1));
+        assert_eq!(brain.tick(&failed).state, State::Confuse);
     }
 }

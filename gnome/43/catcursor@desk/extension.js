@@ -17,6 +17,10 @@ const IFACE = `
       <arg type="u" direction="out" name="pressed"/>
       <arg type="d" direction="out" name="scroll"/>
     </method>
+    <method name="GetScreen">
+      <arg type="i" direction="out" name="width"/>
+      <arg type="i" direction="out" name="height"/>
+    </method>
     <method name="Present">
       <arg type="i" direction="in" name="x"/>
       <arg type="i" direction="in" name="y"/>
@@ -40,6 +44,10 @@ class OverlayService {
 
     GetPointer() {
         return this._ext.getPointer();
+    }
+
+    GetScreen() {
+        return [global.stage.width, global.stage.height];
     }
 
     PresentAsync([x, y, png], invocation) {

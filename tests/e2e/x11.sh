@@ -45,8 +45,12 @@ near() {
   local x y w
   x=$(geom 'Absolute upper-left X'); y=$(geom 'Absolute upper-left Y'); w=$(geom 'Width')
   local dx=$((x + w / 2 - $1)) dy=$((y + w / 2 - $2))
-  # The 3D chicken's window sits up and right, so that its peck lands on the pointer.
-  if [ -n "${MODEL:-}" ]; then dx=$((dx - w * 26 / 100)); dy=$((dy + w * 28 / 100)); fi
+  # A 3D pet stops short of the pointer on the side it came from, never on it.
+  if [ -n "${MODEL:-}" ]; then
+    local d2=$((dx * dx + dy * dy))
+    [ $d2 -ge $((55 * 55)) ] && [ $d2 -le $((100 * 100)) ]
+    return
+  fi
   [ ${dx#-} -le 60 ] && [ ${dy#-} -le 60 ]
 }
 # Freeze the daemon, jump the pointer away from the cat and look for its sprite.

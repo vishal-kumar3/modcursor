@@ -250,5 +250,37 @@
       "bones": { "Neck1": { "rx": [[0, -30], [0.05, 0], [0.12, 0], [0.19, -30], [0.24, -30]] } }
     }
   },
-  "fallback": {}
+  "fallback": {},
+  "ball": {
+    "roundness": 0.5,
+    "bones": {
+      "Torso": { "rx": 25 },
+      "Torso2": { "rx": 25 },
+      "Neck1": { "rx": 50 },
+      "Neck2": { "rx": 48 },
+      "Neck3": { "rx": 35 },
+      "Head": { "rx": 40, "scale": 1.25 },
+      "Tail1": { "rx": -70, "scale": 1.3 },
+      "Tail2": { "rx": -35 },
+      "Tail3": { "rx": -35 },
+      "Tail4": { "rx": -35 },
+      "Tail5": { "rx": -35 },
+      "FrontShoulder.L": { "rx": 40 },
+      "FrontShoulder.R": { "rx": 40 },
+      "FrontUpperLeg.L": { "rx": 60, "scale": 0.45 },
+      "FrontUpperLeg.R": { "rx": 60, "scale": 0.45 },
+      "BackShoulder.L": { "rx": -50 },
+      "BackShoulder.R": { "rx": -50 },
+      "BackUpperLeg.L": { "rx": -40, "scale": 0.45 },
+      "BackUpperLeg.R": { "rx": -40, "scale": 0.45 },
+      "IKFrontLeg.L": { "move": [0, 0.12, -0.05] },
+      "IKFrontLeg.R": { "move": [0, 0.12, -0.05] },
+      "IKBackLeg.L": { "move": [0, 0.12, 0.05] },
+      "IKBackLeg.R": { "move": [0, 0.12, 0.05] },
+      "FF.L": { "scale": 0.4 },
+      "FF.R": { "scale": 0.4 },
+      "FFB.L": { "scale": 0.4 },
+      "FFB.R": { "scale": 0.4 }
+    }
+  }
 }

@@ -1,6 +1,6 @@
 use super::{evdev_input, Platform, PointerSample, SessionInfo};
 use anyhow::{anyhow, bail, Context, Result};
-use catcursor_core::Buttons;
+use catcursor_core::{Buttons, Rect};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
@@ -573,6 +573,18 @@ impl Platform for GnomeShell {
         _h: u32,
     ) -> Result<()> {
         Ok(())
+    }
+
+    fn screen(&mut self) -> Result<Option<Rect>> {
+        let (width, height): (i32, i32) = gnome_proxy(&self.conn)?.call("GetScreen", &()).context(
+            "the GNOME Shell extension is out of date: update it, then log out and back in",
+        )?;
+        Ok(Some(Rect {
+            left: 0.0,
+            top: 0.0,
+            right: width as f32,
+            bottom: height as f32,
+        }))
     }
 
     fn present_png(&mut self, x: i32, y: i32, png: &[u8]) -> Result<()> {

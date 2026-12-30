@@ -62,6 +62,9 @@ pub fn render_icon(size: u32) -> Pixmap {
         state: crate::brain::State::Idle,
         sound: None,
         paused: false,
+        aim: None,
+        strike: None,
+        ball: None,
     };
     render(&frame, size as f32 / CANVAS as f32)
 }

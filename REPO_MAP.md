@@ -24,19 +24,26 @@ Where to look. Design and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 | File | Contents |
 |---|---|
-| `catcursor-core/src/brain.rs` | `CatBrain::tick`, `State`, reactions, shake detection, poses, state tests |
+| `catcursor-core/src/brain.rs` | `CatBrain::tick`, `State`, reactions, lunge and ball state, poses, state tests |
+| `catcursor-core/src/companion.rs` | How a pet with a body trails the pointer |
+| `catcursor-core/src/settings.rs` | `Settings`: tunables, defaults, validation |
+| `catcursor-core/src/shake.rs` | Slow and fast shake detection |
 | `catcursor-core/src/draw.rs` | `render` (one frame), `render_icon`, `CANVAS`, shape drawing |
 | `catcursor-core/src/sound.rs` | `wav_for`: synthesised sounds |
 | `catcursor-core/examples/export_icon.rs` | Regenerates the PNG icon |
 | `catcursor/src/main.rs` | Command dispatch |
 | `catcursor/src/cli.rs` | clap definitions, `parse_scale`, shell hook help |
-| `catcursor/src/overlay.rs` | Main loop: X11 window and GNOME frame push, 3D beak-on-pointer placement, event draining, `status` |
+| `catcursor/src/config.rs` | Config file path, parsing, live reload, `config init` / `check` |
+| `catcursor/src/config.toml` | Commented template written by `config init` |
+| `catcursor/src/hooks.rs` | `hooks install` |
+| `catcursor/src/overlay.rs` | Main loop: X11 window and GNOME frame push, 3D model and lunge placement, settings reload, event draining, `status` |
 | `catcursor/src/model/asset.rs` | GLB and manifest validation, state-to-clip mapping |
 | `catcursor/src/model/anim.rs` | Node-transform animation sampling, hierarchy and joint matrices |
 | `catcursor/src/model/gpu.rs` | Headless offscreen wgpu pipeline and readback |
 | `catcursor/src/model/mod.rs` | Optional model renderer and playback clock |
 | `catcursor/src/model/root.rs` | Whole-body root channels per state, mirroring, scroll turns |
 | `catcursor/src/model/effects.rs` | 2D effects drawn over the model frame |
+| `catcursor/src/model/ball.rs` | Curling into a ball: bone tucks and mesh rounding |
 | `catcursor/src/ipc.rs` | Local socket server/client, `parse_line` |
 | `catcursor/src/platform/mod.rs` | `Platform` trait and backend selection |
 | `catcursor/src/platform/linux.rs` | X11 (XInput2 buttons/scroll/key presses, XFixes, Shape), GNOME D-Bus client, volume watcher |
@@ -54,4 +61,5 @@ Where to look. Design and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md).
 | Add a CLI command | `cli.rs`, `main.rs`, `ipc.rs` `parse_line`, tray entry in `tray.rs` if wanted, README |
 | Change the GNOME D-Bus interface | both `extension.js` files and the client in `platform/linux.rs` |
 | Add a runtime library | `Depends` in `packaging/build-deb.sh`, build notes in README |
+| Add a setting | `settings.rs` (field, default, `validate`), `catcursor/src/config.toml`, README |
 | Change shell hooks | `share/shell/catcursor.{bash,zsh,fish}` |

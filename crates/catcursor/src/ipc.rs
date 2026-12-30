@@ -115,7 +115,16 @@ pub fn parse_line(line: &str) -> Result<ExternalEvent, String> {
     let mut parts = line.split_whitespace();
     let command = parts.next().ok_or("empty command")?;
     Ok(match command {
-        "react" => ExternalEvent::React(parts.next().unwrap_or("meow").into()),
+        "react" => {
+            let event = parts.next().unwrap_or("meow");
+            match parts.next() {
+                Some(code) if event == "nonzero-exit" => ExternalEvent::Failed(
+                    code.parse()
+                        .map_err(|_| format!("invalid exit code '{code}'"))?,
+                ),
+                _ => ExternalEvent::React(event.into()),
+            }
+        }
         "pause" => ExternalEvent::Pause,
         "resume" => ExternalEvent::Resume,
         "toggle" => ExternalEvent::TogglePause,
@@ -149,9 +158,14 @@ mod tests {
             "scale big",
             "scale 9",
             "scale nan",
+            "react nonzero-exit oops",
         ] {
             assert!(parse_line(line).is_err(), "{line:?} should be rejected");
         }
+        assert!(matches!(
+            parse_line("react nonzero-exit 2"),
+            Ok(ExternalEvent::Failed(2))
+        ));
         assert!(matches!(
             parse_line("sound off"),
             Ok(ExternalEvent::Sound(false))

@@ -42,5 +42,14 @@
     "confuse": "Confuse",
     "typing": "Typing"
   },
-  "fallback": {}
+  "fallback": {},
+  "ball": {
+    "bones": {
+      "Head": { "rx": 45, "move": [0, -0.05, -0.04] },
+      "Wing_L": { "move": [-0.015, -0.01, 0] },
+      "Wing_R": { "move": [0.015, -0.01, 0] },
+      "Leg_L": { "move": [0, 0.06, -0.01], "scale": 0.6 },
+      "Leg_R": { "move": [0, 0.06, -0.01], "scale": 0.6 }
+    }
+  }
 }

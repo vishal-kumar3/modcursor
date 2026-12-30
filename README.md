@@ -9,11 +9,13 @@ The Rust core is the only brain. X11 and (later) Windows draw with a winit overl
 - Idle, walk, run, sit, lie down, sleep, wake
 - Faces and leans toward the direction of travel, paw swipes on click, roll on scroll
 - Scroll up and down nod the head; left, right and middle click swat; left-button drag shows a carry pose
-- Gentle shake: purr and turn. Hard shake: spin and fall
+- Slow shake: love (purr and turn). Fast shake: dizzy (spin and fall)
+- A 3D pet faces the pointer, trails it with a gap, lunges its beak at left clicks and curls into a ball on scroll
 - Meow on system volume change (PulseAudio or PipeWire-Pulse)
-- Types along while you type (X11 only; it learns that a key was pressed, never which one)
-- Hiss / judging look on terminal `command not found`
+- Types along while you type (X11, or GNOME with the [`input` group](#gnome-wayland-typing-and-wheel-scroll); it learns that a key was pressed, never which one)
+- Hiss on terminal `command not found`, a puzzled look when a command fails
 - Optional hide-the-real-pointer mode
+- [Config file](#configuration) with live reload
 - Tray icon where StatusNotifier works, plus CLI flags
 - `catcursor react <event>` control socket for shell hooks and other tools
 
@@ -27,15 +29,16 @@ catcursor --model voxel-chicken
 
 A skinned fox is also bundled (`catcursor --model fox`).
 
-The 3D cat rests just to the right of the pointer, looking left at it, placed so that a left
-click's peck strikes the pointer with its beak (the fox: its snout). While walking or running it
-faces the way it moves. On X11 it moves to the left of the pointer, mirrored, near the right
-screen edge; the GNOME extension path does not, so the model can go partly off screen there. With
-`--replace-cursor` it sits on the hotspot instead. The 2D cat keeps its small down-right offset.
+The 3D pet faces the pointer and trails behind it, along the way the pointer came, leaving a gap.
+Small pointer moves only turn it, and it tries another side of the pointer to stay on screen. A left
+click makes it lunge so that its beak (the fox: its snout) strikes the clicked point, then return.
+Scrolling curls it into a ball that rolls backwards (up) or forwards (down). With
+`--replace-cursor` its beak sits on the pointer instead. The 2D cat keeps its small down-right
+offset.
 
 The 3D cat shrinks to 70 % while idle, sitting, lying, sleeping, typing and on a right click, and
-grows back when it moves or reacts, easing over about 0.4 s. It shrinks towards the peck target,
-so the beak keeps its aim.
+grows back when it moves or reacts, easing over about 0.4 s. The gap, speeds, turning, lunge, ball
+and shrinking are [configurable](#configuration).
 
 The model renders offscreen through wgpu and uses the existing X11 shape-mask or GNOME PNG
 overlay. A usable Vulkan or GL GPU adapter is required; software rendering such as Mesa
@@ -52,16 +55,15 @@ searched. Every state has its own motion, and the model adds small 2D effects:
 | stretch | chicken reaches out with one leg back; fox play bow |
 | run / sleep / wake | speed lines and dust / "zzz" / startled hop with "!" |
 | left / right / middle click | impact star and cracks / swoosh / leap with landing ring |
-| scroll up / down | one full cartwheel per notch with green / orange chevrons |
+| scroll up / down | curls into a ball, one turn backwards / forwards per notch, with green / orange chevrons |
 | meow / volume / load | howl with sound arcs / dance with equaliser bars / looking up (chicken, tapping a foot) or back (fox) with a thought bubble |
 | hiss / confuse | red spikes and error tag / head tilting side to side with "?" |
-| gentle / hard shake | pirouette with hearts and a ring underfoot / stagger and topple with spiral eyes and stars |
+| slow / fast shake | pirouette with hearts and a ring underfoot / stagger and topple with spiral eyes and stars |
 | `react roll` / drag / typing | barrel roll with a curved arrow / swinging with sweat drops / keyboard with sparks |
 
 The keyboard's lit keys are random; they never reflect what you type. Walk/run playback follows
-smoothed cursor speed, and the model turns to follow cursor movement.
-Autostart and the tray icon continue to use the 2D cat. Model selection, importing, and
-customization are not part of this milestone.
+the pet's speed. The tray icon stays the 2D cat. Set `model` in the config file to use a model by
+default, including at autostart. Model importing is not part of this milestone.
 
 ## Debian 12 (bookworm) — one command
 
@@ -109,7 +111,7 @@ gnome-extensions enable catcursor@desk
 catcursor
 ```
 
-After upgrading catcursor, copy the extension again and log out and in, so the Shell and the binary stay in step. If catcursor reports a `GetPointer` D-Bus signature mismatch, the loaded extension is stale: reinstall catcursor if needed, copy the matching `gnome/43` or `gnome/45` extension as above, and log out and back in on Wayland.
+After upgrading catcursor, copy the extension again and log out and in, so the Shell and the binary stay in step. This version needs the extension's new `GetScreen` method; with an older one catcursor warns that the extension is out of date. If it warns that, or reports a `GetPointer` D-Bus signature mismatch, the loaded extension is stale: reinstall catcursor if needed, copy the matching `gnome/43` or `gnome/45` extension as above, and log out and back in on Wayland.
 
 ## Ubuntu / Debian (newer) and Arch
 
@@ -136,6 +138,7 @@ catcursor                      # run
 catcursor --mute --scale 1.25
 catcursor --replace-cursor     # hide the system pointer
 catcursor --model voxel-chicken # opt into the bundled 3D model
+catcursor --model none         # 2D cat, whatever the config says
 catcursor --backend x11        # force X11 overlay
 catcursor --backend gnome      # force GNOME Shell extension path
 
@@ -149,6 +152,12 @@ catcursor sound on             # or: off, toggle
 catcursor scale 1.5            # 0.5 to 3.0
 catcursor react command-not-found
 catcursor react meow
+catcursor react nonzero-exit 2 # a command ended with exit code 2
+
+catcursor config init          # write a commented config file
+catcursor config path          # where it is
+catcursor config check         # report mistakes in it
+catcursor hooks install        # terminal reactions for bash, zsh and fish
 
 catcursor autostart enable     # or: disable
 catcursor --version
@@ -156,7 +165,7 @@ catcursor --version
 
 Only one instance runs at a time; a second one exits with a message. Invalid `scale` or `sound` values are rejected. With `--replace-cursor`, the system pointer comes back while the cat is paused and when it quits.
 
-Reaction names: `command-not-found`, `nonzero-exit`, `meow`, `volume`, `load`, `shake`, `purr`, `stretch`, `sleep`, `wake`, `roll`, `paw-left`, `paw-right`, `paw-both` (`flap` alias), `typing`. Unknown names meow. `typing` lasts 1.2 s after the last one, and unlike the others it neither interrupts another reaction nor resumes a paused cat.
+Reaction names: `command-not-found`, `nonzero-exit`, `meow`, `volume`, `load`, `shake`, `purr`, `stretch`, `sleep`, `wake`, `roll`, `paw-left`, `paw-right`, `paw-both` (`flap` alias), `typing`. Names under `[custom]` in the config file play the animation given there; other unknown names meow. `typing` lasts 1.2 s after the last one, and unlike the others it neither interrupts another reaction nor resumes a paused cat.
 
 ### Typing reaction and privacy
 
@@ -184,7 +193,24 @@ Touchpad scrolling is not read, so it does not trigger the scroll reaction over 
 
 Idle CPU stays low: the overlay is a small window (or a small Shell actor), sleep ticks at ~12 Hz, and the pixmap is only ~160 px.
 
+## Configuration
+
+The file is `$XDG_CONFIG_HOME/catcursor/config.toml` (`~/.config/catcursor/config.toml`), or the
+path in `CATCURSOR_CONFIG`. `catcursor config init` writes it with every setting commented (see
+[the template](crates/catcursor/src/config.toml)); it never overwrites a file. It covers the model,
+scale, sound, pointer hiding, which animation each event plays, custom events, durations, sounds,
+following, facing, idle times, clicks, scrolling, shaking and ignored exit codes.
+
+Saved changes apply to the running cat, except `model`, which needs a restart. Command line flags
+win over the file. A file with mistakes stops catcursor at start; during a run it prints the error
+and keeps the previous settings.
+
 ## Shell hooks (opt-in)
+
+`catcursor hooks install` sets them up for whichever of bash, zsh and fish are installed: it writes
+the hooks to `$XDG_DATA_HOME/catcursor/shell` (`~/.local/share/...`) and sources them from the
+shell's startup file, unless that already sources one. `sh` and `dash` have no hooks. Open a new
+terminal afterwards. To do it by hand, source a hook as below.
 
 These never slow the shell: they background `catcursor react` and ignore errors if the overlay is not running. They still print the normal `command not found` text and call any existing distro handler (Ubuntu `command-not-found`).
 
@@ -200,7 +226,9 @@ source /usr/share/catcursor/shell/catcursor.zsh
 source /usr/share/catcursor/shell/catcursor.fish
 ```
 
-Optional: `export CATCURSOR_HOOK_EXIT=1` to also react to any non-zero exit.
+Failing commands also react by default, except exit codes 127 (not found, which has its own
+reaction), 130 (Ctrl+C), 141 (broken pipe) and 148 (Ctrl+Z); change the list with
+`terminal.ignore_exit_codes`. `export CATCURSOR_HOOK_EXIT=0` reports unknown commands only.
 
 Windows later: PowerShell `$ExecutionContext.InvokeCommand.CommandNotFoundAction` can call `catcursor react command-not-found`.
 

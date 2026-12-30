@@ -29,41 +29,52 @@ Two deviations, both forced by the overlay itself:
 
 ### Optional 3D model path
 
-The overlay loop (`model_placement` in `overlay.rs`) puts the model window so that the *peck
-point* (the beak anchor 0.16 s into `paw_left`, computed from the model at load) lies on the
-pointer, keeping the core's follow lag. The cat sits right of the pointer looking left; only X11
-knows the screen width and mirrors it at the right edge. Outside walk and run the renderer takes
-its facing from this side, not from the last movement. It applies to both X11 and GNOME
-presentation, not to the 2D cat or `--replace-cursor`.
+The overlay gives the brain a body (`set_body`, with the radius measured from the model), so the
+core moves the pet itself (`companion.rs`): it rests `follow.gap` plus its radius behind the
+pointer's direction of travel, turns aside to stay on screen, ignores moves under `follow.nudge`
+while resting, and stops moving asleep. The screen area comes from the monitors on X11 and from
+`GetScreen` (every 2 s) on GNOME. `Frame` then carries `aim` (the angle to the pointer, or the
+heading when on top of it), `strike` (a left-click lunge) and `ball` (curl and roll angle).
 
-The window keeps its size; the renderer eases the drawn model and its effects between 1.0 and 0.7
-(`anim::ease_size`, 95 % in 0.4 s; `State::shrinks` in the core picks the states), scaling about
-the peck point (the canvas centre with `--replace-cursor`). The `paw_left` impact is drawn behind
-the model so it does not hide the beak.
+`model_placement` in `overlay.rs` centres the window so that the body's middle is on the frame
+position; with `--replace-cursor` the pet is pinned to the pointer and its beak goes there. During a
+strike it blends towards the *peck point* (the beak anchor 0.16 s into `paw_left`) lying on the
+clicked point. The renderer smooths `aim`, yaws and mirrors the model to it, pitches the body and
+tilts the `Head` bone.
 
-`--model voxel-chicken` selects a Linux-only renderer; without it, the 2D tiny-skia cat is
+For a ball (`model/ball.rs`) the pose blends to the manifest's tucked bones, the triangles are
+subdivided and pulled towards a sphere, and the result rolls about its own middle.
+
+The window keeps its size; the renderer eases the drawn model and its effects between 1.0 and
+`shrink.size` (`anim::ease_size`, 95 % in `shrink.seconds`; `State::shrinks` in the core picks the
+states), scaling about the body's middle. The `paw_left` impact is drawn behind the model so it does
+not hide the beak.
+
+`--model voxel-chicken` (or `model` in the config file) selects a Linux-only renderer; without it, the 2D tiny-skia cat is
 unchanged. The model loader validates the manifest and embedded GLB, maps every brain state to
 the asset's authored clips, and samples LINEAR keys with a state cross-fade (0.06 s into click and
-scroll states, 0.6 s into sleep, otherwise 0.18 s). Walk/run playback scales with smoothed pointer
-velocity (0.6–1.25×). The 3D renderer runs wgpu headlessly, renders to a transparent
+scroll states, 0.6 s into sleep, otherwise 0.18 s). Walk/run playback scales with the pet's
+speed (0.6–1.25×). The 3D renderer runs wgpu headlessly, renders to a transparent
 `Rgba8UnormSrgb` texture, then reads it back into the same `tiny_skia::Pixmap`/PNG boundary used
-by the existing overlays. It does not create a surface or swapchain and does not change the
-platform interface, X11 shape mask, GNOME extension, IPC, or D-Bus contract.
+by the existing overlays. It does not create a surface or swapchain.
 
 **Manifest animations.** A state maps to a clip name, or to an object: `clip` with optional `from`,
 `to`, `hold_at` (freeze), `reverse` and `duration` in seconds, `then` (further pieces), `root`
 (curve overrides) and `bones` (model-space `rx`/`ry`/`rz` curves in degrees added to the named
 bones). A curve is a number, `[seconds, value]` keys, or `{"wave": [amplitude, period]}`.
 Per-model `pivot_y`, `offset_y`, `anchors` (beak, eyes, head top) and `effects` (positions) are
-optional; the defaults are the chicken's.
+optional; the defaults are the chicken's. An optional `ball` section has `bones` (per bone `rx`,
+`ry`, `rz` in degrees, `move` in model units, `scale`) and `roundness` (0 to 1, default 0.75);
+without bones the mesh is only rounded.
 
 **Root channels** (`model/root.rs`) move the whole model: `yaw`, `roll`, `barrel`, `pitch`, `tx`,
 `ty`, `scale`, `scale_y`, composed as
 `T · Rz(roll) · S · Rx(15°) · Ry(yaw) · Rz(barrel) · Rx(pitch) · T(-pivot)`. The chicken's curves
 are built in and read the brain's `state_time`; they are not smoothed, only cross-faded on state
-change. Walk/run yaw follows the movement direction. In other states, facing left mirrors the
-rendered image. Scroll roll is one turn per 0.83 s notch, with at most one extra turn queued, and
-does not mirror.
+change. Yaw follows the smoothed `aim` (plus the turns that belong to `purr_turn`, `wake`,
+`lie_down` and `paw_right`), and aiming left mirrors the rendered image. While curled into a ball,
+the channels other than yaw fade out. The ball turns once per scroll notch
+(`scroll.turns_per_second`, faster up to the maximum when notches queue, at most three queued).
 
 **Effects** (`model/effects.rs`) are opaque, unantialiased tiny-skia shapes drawn after the GPU
 readback (the `paw_left` impact underneath the model), so they survive the binary X11 shape mask. They depend only on state, state time,
@@ -90,9 +101,17 @@ X11 client libraries are loaded at run time by winit, so `ldd` does not list the
 
 ## Core
 
-`CatBrain::tick` takes pointer position, buttons, scroll, and external events, and returns a `Frame`: cat position, facing, pose, and optional sound cue.
+`CatBrain::tick` takes pointer position, buttons, scroll, and external events, and returns a `Frame`: cat position, facing, pose, and optional sound cue (plus `aim`, `strike` and `ball` for a pet with a body).
 
-Inactivity ladder (desktop-friendly, close to the web toy):
+Tunables are in `Settings` (`settings.rs`): the core defines and validates them, the binary
+(`config.rs`) finds and parses the TOML file, checks it every 500 ms and applies changes, keeping
+command line flags and unchanged run-time `scale`/`sound` choices. `model` is read only at start.
+
+A shake (`shake.rs`) is at least `shake.reversals` direction changes within the window. From
+`shake.fast_speed` it is fast (`spin_fall`); otherwise it is slow (`purr_turn`) and waits
+`shake.decide_seconds` in case it turns fast.
+
+Inactivity ladder (desktop-friendly, close to the web toy; default times):
 
 - still ~1.6 s → sit
 - still ~4.0 s → lie down
@@ -100,17 +119,19 @@ Inactivity ladder (desktop-friendly, close to the web toy):
 - small move → wake / stretch
 - large move → chase
 
-Smoothed pointer speed selects walk vs run and controls locomotion cadence, so the model eases into
-faster steps as the cursor moves faster. Facing follows the cursor's filtered movement vector. The
-cat chases with lag so it walks after the pointer; `--replace-cursor` puts the cat on the hotspot
-and hides the system pointer.
+Speed selects walk vs run and controls locomotion cadence: smoothed pointer speed for the 2D cat,
+the pet's own speed for a 3D model. The 2D cat's facing follows the cursor's filtered movement
+vector, and it chases with lag so it walks after the pointer. `--replace-cursor` puts the cat (a 3D
+model's beak) on the hotspot and hides the system pointer.
 
-External events (`react`) are a stringly typed table so new hooks do not need a protocol bump:
+External events (`react`) are a stringly typed table so new hooks do not need a protocol bump.
+`[reactions]` can remap or disable (`none`) the command, volume and shake events, and `[custom]`
+adds names or overrides these. Defaults:
 
 | event | reaction |
 | --- | --- |
 | `command-not-found` | startled hiss, flattened ears, judging stare |
-| `nonzero-exit` | confused head tilt and a short chirp |
+| `nonzero-exit [code]` | confused head tilt and a short chirp; codes in `terminal.ignore_exit_codes` do nothing |
 | `meow` | meow |
 | `volume` | volume chirp (`Volume` clip and meow sound) |
 | `load` | loading animation (`Load` clip, no sound) |
@@ -126,11 +147,12 @@ the other events' 0.25 s cooldown. The state ends 1.2 s after the last event. An
 including pointer movement, can interrupt it.
 
 Pointer input also drives states without a react name: scroll up/down enter `scroll_up`/`scroll_down`
-(0.83 s nod), and holding the left button while moving more than 24 px enters `drag` until release.
+(0.83 s nod, or a ball for a 3D model), and holding the left button while moving more than 24 px
+enters `drag` until release. These mappings and values are settings.
 
 ## Platform trait
 
-`crates/catcursor/src/platform/mod.rs` is the source of truth. In short: `poll` (pointer, buttons, scroll), `set_cursor_hidden`, `present_png` and `hide_overlay` (shell-drawn backends), `after_present` (window shaping), `uses_shell_overlay`, `take_volume_changed`, `take_typed` (default: never), `check_input` (input failures for the overlay's `Warnings`) and `info`.
+`crates/catcursor/src/platform/mod.rs` is the source of truth. In short: `poll` (pointer, buttons, scroll), `set_cursor_hidden`, `screen`, `present_png` and `hide_overlay` (shell-drawn backends), `after_present` (window shaping), `uses_shell_overlay`, `take_volume_changed`, `take_typed` (default: never), `check_input` (input failures for the overlay's `Warnings`) and `info`.
 
 **Typing and privacy.** The X11 backend adds `XI_RawKeyPress` to its XInput2 selection. The listener
 thread matches the event type, discards the event without reading it, and sets one atomic flag.
@@ -141,8 +163,8 @@ running without click, scroll and typing reactions. Under XWayland, the server o
 the compositor delivers to X11 clients.
 
 **GNOME input (`platform/evdev_input.rs`).** The extension cannot see keys or wheel events in other
-applications, so the GNOME backend reads `/dev/input/event*`. The D-Bus interface is unchanged, and
-X11 does not use this path.
+applications, so the GNOME backend reads `/dev/input/event*`. This needs nothing from the D-Bus
+interface, and X11 does not use this path.
 
 Privacy guarantees:
 
@@ -163,7 +185,7 @@ value is ignored for 100 ms after an evdev wheel event, and otherwise kept (it c
 
 Linux X11 uses `x11rb`: `QueryPointer`, XI2 raw button and smooth-scroll valuator events (with wheel-button scroll fallback), XFixes hide/show cursor. Button presses are latched until the brain polls them so taps shorter than one frame are not lost. RandR is unnecessary because root coordinates already span the X screen.
 
-**GNOME Wayland is first-class.** A normal client cannot read the global pointer or keep a click-through always-on-top window over the shell. The GNOME backend therefore talks D-Bus to a Shell extension (`org.catcursor.Gnome`: `Ping`, `GetPointer`, `Present`, `Hide`, `SetCursorHidden`). The extension:
+**GNOME Wayland is first-class.** A normal client cannot read the global pointer or keep a click-through always-on-top window over the shell. The GNOME backend therefore talks D-Bus to a Shell extension (`org.catcursor.Gnome`: `Ping`, `GetPointer`, `GetScreen`, `Present`, `Hide`, `SetCursorHidden`). The extension:
 
 - reads `global.get_pointer()` (Shell 43) or `global.display.get_pointer()`
 - samples global pointer position and held-button masks; an 8 ms timer latches observed button rises, while captured Shell-stage events also latch presses and scroll
@@ -192,6 +214,7 @@ Line protocol, one command per connection:
 
 ```
 react command-not-found
+react nonzero-exit 2
 pause
 resume
 toggle
@@ -205,7 +228,7 @@ quit
 
 Replies are `ok`, `ok state=… paused=… sound=… scale=…` for `status`, or `error <reason>`. The CLI exits nonzero on `error`.
 
-`catcursor react …` never blocks the shell: hooks background it and discard errors if the overlay is not running.
+`catcursor react …` never blocks the shell: hooks background it and discard errors if the overlay is not running. `catcursor hooks install` (`hooks.rs`) writes the hooks, embedded in the binary, and sources them from the bash, zsh and fish startup files. `catcursor config` and `hooks` do not use the socket.
 
 ## Windows roadmap
 

@@ -69,22 +69,26 @@ impl StateAnim {
                 .rotation
                 .each_ref()
                 .map(|curve| curve.as_ref().map_or(0.0, |curve| curve.value(time)));
-            let offset = Quat::from_euler(
-                EulerRot::ZYX,
-                z.to_radians(),
-                y.to_radians(),
-                x.to_radians(),
-            );
-            let mut parent = Quat::IDENTITY;
-            let mut next = nodes[bone.node].parent;
-            while let Some(index) = next {
-                parent = pose[index].r * parent;
-                next = nodes[index].parent;
-            }
-            pose[bone.node].r =
-                (parent.inverse() * offset * parent * pose[bone.node].r).normalize();
+            rotate_bone(nodes, pose, bone.node, [x, y, z]);
         }
     }
+}
+
+/// Turn a bone by degrees about the model's axes, whatever its parents' rotations are.
+pub fn rotate_bone(nodes: &[Node], pose: &mut [Trs], node: usize, [x, y, z]: [f32; 3]) {
+    let offset = Quat::from_euler(
+        EulerRot::ZYX,
+        z.to_radians(),
+        y.to_radians(),
+        x.to_radians(),
+    );
+    let mut parent = Quat::IDENTITY;
+    let mut next = nodes[node].parent;
+    while let Some(index) = next {
+        parent = pose[index].r * parent;
+        next = nodes[index].parent;
+    }
+    pose[node].r = (parent.inverse() * offset * parent * pose[node].r).normalize();
 }
 
 pub fn smooth_angle(current: f32, target: f32, dt: f32, rate: f32) -> f32 {
@@ -97,16 +101,11 @@ pub fn smooth_angle(current: f32, target: f32, dt: f32, rate: f32) -> f32 {
     current + delta * (1.0 - (-rate * dt).exp())
 }
 
-/// Model size while resting, typing or right-clicking.
-const SHRUNK_SIZE: f32 = 0.7;
-/// Covers 95 % of a size change in 0.4 s.
-const SIZE_RATE: f32 = 7.5;
-
-/// The model size one frame later, easing towards the size `state` calls for.
-pub fn ease_size(current: f32, state: State, dt: f32) -> f32 {
-    let target = if state.shrinks() { SHRUNK_SIZE } else { 1.0 };
+/// The model size one frame later, easing towards `target` and covering 95 % of the change
+/// in `seconds`.
+pub fn ease_size(current: f32, target: f32, dt: f32, seconds: f32) -> f32 {
     let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
-    current + (target - current) * (1.0 - (-SIZE_RATE * dt).exp())
+    current + (target - current) * (1.0 - (-3.0 / seconds * dt).exp())
 }
 
 pub fn restarted(
@@ -305,22 +304,17 @@ mod tests {
     use std::f32::consts::{FRAC_PI_2, PI};
 
     #[test]
-    fn size_eases_down_when_resting_and_back_up_when_moving() {
-        // 0.4 s at 60 fps; returns the size reached after checking it never overshoots.
-        let run = |from: f32, state: State| {
-            (0..24).fold(from, |size, _| {
-                let next = ease_size(size, state, 1.0 / 60.0);
-                assert!((next - size) * (1.0 - 2.0 * f32::from(state.shrinks())) >= 0.0);
-                next
-            })
-        };
-        for state in [State::Idle, State::PawRight] {
-            let size = run(1.0, state);
-            assert!((0.7..0.72).contains(&size), "{state:?} {size}");
-        }
-        for state in [State::Walk, State::Run] {
-            let size = run(0.7, state);
-            assert!((0.98..=1.0).contains(&size), "{state:?} {size}");
+    fn size_eases_to_the_target_in_the_given_time_without_overshooting() {
+        for seconds in [0.4, 1.0] {
+            for (from, target) in [(1.0_f32, 0.7_f32), (0.7, 1.0)] {
+                let ticks = (seconds * 60.0) as u32;
+                let size = (0..ticks).fold(from, |size, _| {
+                    let next = ease_size(size, target, 1.0 / 60.0, seconds);
+                    assert!((next - size) * (target - from) >= 0.0);
+                    next
+                });
+                assert!((size - target).abs() < 0.02, "{size} {target}");
+            }
         }
     }
 

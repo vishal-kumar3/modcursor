@@ -7,8 +7,7 @@ use glam::{Mat4, Vec3};
 use serde::Deserialize;
 use std::f32::consts::{PI, TAU};
 
-/// How long the brain keeps a scroll state after a notch.
-const SCROLL_TICK: f32 = 0.83;
+/// How fast a walk turns to its heading when there is no pointer to look at.
 const YAW_SMOOTHING: f32 = 12.0;
 /// Key segments this short are linear ("snap"); longer ones ease in and out.
 const SNAP: f32 = 0.08;
@@ -285,28 +284,21 @@ fn defaults(state: State, t: f32) -> Root {
     root
 }
 
+/// A state's own curves, before the pet turns to what it looks at.
+pub fn authored(state: State, t: f32, overrides: Option<&Overrides>) -> Root {
+    let mut root = defaults(state, t);
+    if let Some(overrides) = overrides {
+        overrides.apply(&mut root, t);
+    }
+    root
+}
+
 /// States whose yaw follows the direction of travel instead of being mirrored.
 pub fn follows_heading(state: State) -> bool {
     matches!(state, State::Walk | State::Run)
 }
 
-fn scroll_direction(state: State) -> Option<f32> {
-    match state {
-        State::ScrollUp => Some(-1.0),
-        State::ScrollDown => Some(1.0),
-        _ => None,
-    }
-}
-
-#[derive(Clone, Copy)]
-struct Scroll {
-    direction: f32,
-    start: f32,
-    target: f32,
-}
-
 /// Turns brain frames into screen-space root values, blending across state changes.
-#[derive(Default)]
 pub struct Rig {
     state: Option<State>,
     state_time: Option<f32>,
@@ -315,7 +307,29 @@ pub struct Rig {
     elapsed: f32,
     last: Option<Root>,
     heading: Option<f32>,
-    scroll: Option<Scroll>,
+    aim: Option<f32>,
+    /// How fast the body turns towards what it looks at.
+    pub turn_rate: f32,
+    /// Degrees the body pitches when looking straight down or up.
+    pub body_tilt: f32,
+}
+
+impl Default for Rig {
+    fn default() -> Self {
+        let facing = catcursor_core::Settings::default().facing;
+        Self {
+            state: None,
+            state_time: None,
+            flipped: false,
+            from: None,
+            elapsed: 0.0,
+            last: None,
+            heading: None,
+            aim: None,
+            turn_rate: facing.turn_rate,
+            body_tilt: facing.body_tilt,
+        }
+    }
 }
 
 impl Rig {
@@ -324,32 +338,53 @@ impl Rig {
         self.flipped
     }
 
+    /// The smoothed screen angle looked at, for a pet that keeps the pointer company.
+    pub fn aim(&self) -> Option<f32> {
+        self.aim
+    }
+
     pub fn update(&mut self, frame: &Frame, overrides: Option<&Overrides>, dt: f32) -> Root {
         let state = frame.state;
         let t = finite(frame.pose.state_time);
         let facing = finite(frame.pose.facing);
-        let flipped = !follows_heading(state) && facing.cos() < 0.0;
+        self.aim = frame.aim.map(|target| {
+            self.aim.map_or(finite(target), |aim| {
+                anim::smooth_angle(aim, target, dt, self.turn_rate)
+            })
+        });
+        let flipped = match self.aim {
+            Some(aim) => aim.cos() < 0.0,
+            None => !follows_heading(state) && facing.cos() < 0.0,
+        };
         let restarted = anim::restarted(self.state, state, self.state_time, t);
         let changed = self.state != Some(state) || restarted;
         if changed || flipped != self.flipped {
             self.from = self.last;
             self.elapsed = 0.0;
         }
-        if changed {
-            self.start_scroll(state);
-        }
         self.state = Some(state);
         self.state_time = Some(t);
         self.flipped = flipped;
 
-        let mut root = defaults(state, t);
-        if let Some(overrides) = overrides {
-            overrides.apply(&mut root, t);
-        }
+        let mut root = authored(state, t, overrides);
+        // Turns that are part of the animation; other states just look at the pointer.
+        let turn = match state {
+            State::PurrTurn | State::Wake | State::LieDown | State::PawRight => root.yaw - 45.0,
+            _ => 0.0,
+        };
         if flipped {
             root = root.mirrored();
         }
-        if follows_heading(state) {
+        if let Some(aim) = self.aim {
+            // Screen y is squashed so that the face stays readable: it is seen half from the
+            // side even when the pointer is well above or below.
+            let yaw = aim.cos().atan2(aim.sin() * 0.5).to_degrees();
+            root.yaw = yaw + if flipped { -turn } else { turn };
+            if !matches!(state, State::Sleep | State::LieDown | State::SpinFall) {
+                root.pitch += aim.sin() * self.body_tilt;
+            }
+            self.heading = None;
+        } else if follows_heading(state) {
             let target = PI / 2.0 - facing;
             let heading = self.heading.map_or(target, |heading| {
                 anim::smooth_angle(heading, target, dt, YAW_SMOOTHING)
@@ -359,54 +394,27 @@ impl Rig {
         } else {
             self.heading = None;
         }
-        if let Some(scroll) = self.scroll {
-            let progress = (t / SCROLL_TICK).clamp(0.0, 1.0);
-            // Never mirrored: scrolling up always turns the same way.
-            root.roll = scroll.start + (scroll.target - scroll.start) * progress;
-            let travel = if scroll.direction < 0.0 { 12.0 } else { -6.0 };
-            root.ty += travel * (root.roll.to_radians() / 2.0).sin().abs();
-        }
 
         if let Some(from) = self.from {
             self.elapsed += dt.clamp(0.0, 0.1);
             let duration = anim::blend_duration(state);
-            let target_roll = root.roll;
             root = from.blend(root, anim::smoothstep(self.elapsed / duration));
-            if self.scroll.is_some() {
-                root.roll = target_roll;
-            }
             if self.elapsed >= duration {
                 self.from = None;
             }
         }
         self.last = Some(root);
-        root
-    }
-
-    /// One full turn per notch; a notch during a turn queues at most one more.
-    fn start_scroll(&mut self, state: State) {
-        let Some(direction) = scroll_direction(state) else {
-            self.scroll = None;
-            return;
-        };
-        let roll = self.last.map_or(0.0, |root| root.roll);
-        let start = (roll + 180.0).rem_euclid(360.0) - 180.0;
-        let shift = start - roll;
-        let target = match self.scroll {
-            Some(previous) if previous.direction == direction => {
-                let mut target = previous.target + shift + direction * 360.0;
-                while (target - start) * direction > 720.0 {
-                    target -= direction * 360.0;
-                }
-                target
-            }
-            _ => (start / 360.0).round() * 360.0 + direction * 360.0,
-        };
-        self.scroll = Some(Scroll {
-            direction,
-            start,
-            target,
-        });
+        match frame.ball {
+            // A ball only turns and rolls, so the other channels fade out.
+            Some(ball) => root.blend(
+                Root {
+                    yaw: root.yaw,
+                    ..Root::default()
+                },
+                ball.curl,
+            ),
+            None => root,
+        }
     }
 }
 
@@ -434,55 +442,6 @@ mod tests {
             replace_cursor: false,
             events,
         }
-    }
-
-    /// Unwrapped roll travelled and the last scroll frame, driving a real brain.
-    fn scroll(notches: &[u32], delta: f32) -> (f32, Root) {
-        let mut brain = CatBrain::new(1.0);
-        let mut rig = Rig::default();
-        rig.update(&brain.tick(&input(0, 0.0, vec![])), None, 1.0 / 60.0);
-        let (mut travelled, mut last) = (0.0, Root::default());
-        for step in 1..180 {
-            let notch = if notches.contains(&step) { delta } else { 0.0 };
-            let frame = brain.tick(&input(step, notch, vec![]));
-            let root = rig.update(&frame, None, 1.0 / 60.0);
-            let turned = (root.roll - last.roll + 180.0).rem_euclid(360.0) - 180.0;
-            assert!(turned.abs() < 40.0, "roll jumped {turned} at step {step}");
-            travelled += turned;
-            last = root;
-        }
-        (travelled, last)
-    }
-
-    #[test]
-    fn one_scroll_notch_is_exactly_one_turn_over_the_scroll_tick() {
-        for (delta, turn) in [(1.0, -360.0), (-1.0, 360.0)] {
-            let (travelled, last) = scroll(&[1], delta);
-            assert!((travelled - turn).abs() < 0.01, "{travelled}");
-            assert!(last.roll.rem_euclid(360.0).min(360.0) < 0.01);
-        }
-        let mut brain = CatBrain::new(1.0);
-        let mut rig = Rig::default();
-        brain.tick(&input(0, 0.0, vec![]));
-        let mut roll_at = Vec::new();
-        for step in 1..=49 {
-            let frame = brain.tick(&input(step, if step == 1 { -1.0 } else { 0.0 }, vec![]));
-            roll_at.push(rig.update(&frame, None, 1.0 / 60.0).roll);
-        }
-        assert!(roll_at[24] > 160.0 && roll_at[24] < 200.0, "half way");
-        assert!(
-            roll_at[48] > 350.0,
-            "almost done at 0.82 s: {}",
-            roll_at[48]
-        );
-    }
-
-    #[test]
-    fn fast_notches_queue_one_extra_turn_and_end_upright() {
-        let (travelled, _) = scroll(&[1, 10, 15, 20], 1.0);
-        let turns = travelled / -360.0;
-        assert!((turns - turns.round()).abs() < 1e-3, "{turns}");
-        assert!((2.0 - 0.01..=3.0 + 0.01).contains(&turns), "{turns}");
     }
 
     #[test]

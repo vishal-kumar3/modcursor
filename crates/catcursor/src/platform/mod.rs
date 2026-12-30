@@ -1,5 +1,5 @@
 use anyhow::Result;
-use catcursor_core::Buttons;
+use catcursor_core::{Buttons, Rect};
 
 #[cfg(target_os = "linux")]
 mod evdev_input;
@@ -38,6 +38,10 @@ pub trait Platform {
         Ok(())
     }
     fn info(&self) -> SessionInfo;
+    /// The area the shell draws on, for shell overlays.
+    fn screen(&mut self) -> Result<Option<Rect>> {
+        Ok(None)
+    }
     fn present_png(&mut self, _x: i32, _y: i32, _png: &[u8]) -> Result<()> {
         Ok(())
     }

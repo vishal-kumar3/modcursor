@@ -1,10 +1,11 @@
 use crate::audio::Audio;
 use crate::cli::RunOpts;
+use crate::config::Config;
 use crate::ipc::{self, IpcRequest};
 use crate::platform::{self, Platform};
 use crate::tray;
 use anyhow::{Context, Result};
-use catcursor_core::{brain::FOLLOW_OFFSET, render, CatBrain, ExternalEvent, Frame, Input, CANVAS};
+use catcursor_core::{render, CatBrain, ExternalEvent, Frame, Input, Settings, CANVAS};
 use std::collections::HashSet;
 use std::fmt::Display;
 use std::num::NonZeroU32;
@@ -12,39 +13,77 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
 
-/// How the window is placed: its centre relative to the frame, and the way a 3D cat looks.
-#[derive(Clone, Copy, Debug, Default)]
-struct Placement {
-    dx: f32,
-    dy: f32,
-    faces_left: Option<bool>,
+/// How often a shell overlay is asked for the screen size.
+const SCREEN_EVERY: Duration = Duration::from_secs(2);
+
+/// The config file with the command line, which wins over it.
+struct Live {
+    config: Config,
+    scale: Option<f32>,
+    mute: bool,
+    replace_cursor: bool,
 }
 
-/// Put the beak target on the pointer: `peck` is the canvas point (facing right) the beak
-/// strikes at the peak of a left click. The cat sits to the right of the pointer looking left
-/// at it, or mirrored where the window would leave `screen` (left, right) on that side.
+impl Live {
+    fn replace_cursor(&self) -> bool {
+        self.replace_cursor || self.config.settings.replace_cursor
+    }
+
+    /// Apply a saved change to the running cat.
+    fn refresh(&mut self, brain: &mut CatBrain, renderer: &mut CatRenderer) {
+        match self.config.poll() {
+            None => {}
+            Some(Err(error)) => eprintln!("catcursor: keeping the previous settings: {error:#}"),
+            Some(Ok(old)) => {
+                let new = &self.config.settings;
+                // Only what changed, so `catcursor scale` and `sound` are not undone.
+                if new.scale != old.scale && self.scale.is_none() {
+                    brain.scale = new.scale;
+                }
+                if new.sound != old.sound && !self.mute {
+                    brain.sound_on = new.sound;
+                }
+                if new.model != old.model {
+                    eprintln!("catcursor: restart to change the model");
+                }
+                configure(brain, renderer, new);
+            }
+        }
+    }
+}
+
+fn configure(brain: &mut CatBrain, renderer: &mut CatRenderer, settings: &Settings) {
+    brain.set_settings(settings.clone());
+    #[cfg(target_os = "linux")]
+    if let CatRenderer::Model(model) = renderer {
+        model.configure(settings);
+    }
+}
+
+/// Where the window's centre goes relative to the frame, so that the middle of the model is
+/// on it: its beak when the pet stands in for the pointer, or on the clicked point at the
+/// peak of a strike.
+#[cfg(target_os = "linux")]
 fn model_placement(
     frame: &Frame,
     scale: f32,
-    peck: (f32, f32),
+    points: crate::model::Points,
     replace_cursor: bool,
-    screen: Option<(f32, f32)>,
-) -> Placement {
-    // With the pointer hidden the cat stands in for it, so it stays on the hotspot.
-    if replace_cursor {
-        return Placement::default();
+) -> (f32, f32) {
+    let half = CANVAS as f32 / 2.0;
+    let from_centre = |(x, y): (f32, f32)| ((x - half) * scale, (y - half) * scale);
+    let anchor = from_centre(if replace_cursor {
+        points.rest_beak
+    } else {
+        points.centre
+    });
+    let mut offset = (-anchor.0, -anchor.1);
+    if let Some(strike) = frame.strike {
+        let beak = from_centre(points.strike_beak);
+        offset.0 += (strike.x - beak.0 - frame.x - offset.0) * strike.weight;
+        offset.1 += (strike.y - beak.1 - frame.y - offset.1) * strike.weight;
     }
-    let centre = CANVAS as f32 / 2.0;
-    // `frame` trails `pointer + FOLLOW_OFFSET`; undo that and keep the lag.
-    let follow = (FOLLOW_OFFSET.0 * scale, FOLLOW_OFFSET.1 * scale);
-    let reach = (peck.0 - centre) * scale;
-    let faces_left =
-        screen.is_none_or(|(_, right)| frame.x - follow.0 + reach + centre * scale <= right);
-    Placement {
-        dx: if faces_left { reach } else { -reach } - follow.0,
-        dy: (centre - peck.1) * scale - follow.1,
-        faces_left: Some(faces_left),
-    }
+    offset
 }
 
 enum CatRenderer {
@@ -73,44 +112,38 @@ impl CatRenderer {
         }
     }
 
-    /// The 2D cat keeps its own follow offset; only the 3D model is aimed at the pointer.
-    fn placement(
-        &self,
-        frame: &Frame,
-        scale: f32,
-        replace_cursor: bool,
-        screen: Option<(f32, f32)>,
-    ) -> Placement {
-        match self {
-            Self::Vector => Placement::default(),
-            #[cfg(target_os = "linux")]
-            Self::Model(model) => {
-                model_placement(frame, scale, model.peck_point(), replace_cursor, screen)
-            }
-        }
-    }
-
+    /// The picture, and where its centre goes relative to the frame.
     fn render(
         &mut self,
         frame: &Frame,
         scale: f32,
         dt: f32,
-        placement: Placement,
-    ) -> Result<Pixmap> {
+        replace_cursor: bool,
+    ) -> Result<(Pixmap, (f32, f32))> {
         match self {
-            Self::Vector => Ok(render(frame, scale)),
+            // The 2D cat keeps its own follow offset.
+            Self::Vector => Ok((render(frame, scale), (0.0, 0.0))),
             #[cfg(target_os = "linux")]
             Self::Model(model) => {
-                model.face_pointer(placement.faces_left);
-                model.render(frame, scale, dt)
+                let pixmap = model.render(frame, scale, dt)?;
+                let offset = model_placement(frame, scale, model.points(), replace_cursor);
+                Ok((pixmap, offset))
             }
         }
     }
 }
 
 pub fn run(opts: RunOpts) -> Result<()> {
+    let live = Live {
+        config: Config::load()?,
+        scale: opts.scale,
+        mute: opts.mute,
+        replace_cursor: opts.replace_cursor,
+    };
+    let settings = &live.config.settings;
     let mut platform = platform::open(&opts.backend)?;
-    let mut renderer = CatRenderer::load(opts.model.as_deref())?;
+    let model = opts.model.as_deref().unwrap_or(&settings.model);
+    let mut renderer = CatRenderer::load(Some(model).filter(|id| !matches!(*id, "" | "none")))?;
     let info = platform.info();
     eprintln!("catcursor: backend {} ({})", info.backend, info.detail);
 
@@ -118,8 +151,13 @@ pub fn run(opts: RunOpts) -> Result<()> {
     let (tray_tx, tray_rx) = mpsc::channel();
     tray::spawn(tray_tx);
 
-    let mut brain = CatBrain::new(opts.scale);
-    brain.sound_on = !opts.mute;
+    let mut brain = CatBrain::new(opts.scale.unwrap_or(settings.scale));
+    brain.sound_on = !opts.mute && settings.sound;
+    configure(&mut brain, &mut renderer, settings);
+    #[cfg(target_os = "linux")]
+    if let CatRenderer::Model(model) = &renderer {
+        brain.set_body(model.radius());
+    }
     if opts.paused {
         brain.tick(&Input {
             pointer_x: 0.0,
@@ -128,11 +166,11 @@ pub fn run(opts: RunOpts) -> Result<()> {
             scroll: 0.0,
             dt: 0.0,
             time: 0.0,
-            replace_cursor: opts.replace_cursor,
+            replace_cursor: live.replace_cursor(),
             events: vec![ExternalEvent::Pause],
         });
     }
-    if opts.replace_cursor && !opts.paused {
+    if live.replace_cursor() && !opts.paused {
         platform.set_cursor_hidden(true)?;
     }
 
@@ -142,7 +180,7 @@ pub fn run(opts: RunOpts) -> Result<()> {
             &mut *platform,
             &mut brain,
             &mut renderer,
-            &opts,
+            live,
             ipc_rx,
             tray_rx,
             audio,
@@ -152,7 +190,7 @@ pub fn run(opts: RunOpts) -> Result<()> {
             &mut *platform,
             &mut brain,
             &mut renderer,
-            &opts,
+            live,
             ipc_rx,
             tray_rx,
             audio,
@@ -166,7 +204,7 @@ fn gnome_loop(
     platform: &mut dyn Platform,
     brain: &mut CatBrain,
     renderer: &mut CatRenderer,
-    opts: &RunOpts,
+    mut live: Live,
     ipc_rx: Receiver<IpcRequest>,
     tray_rx: Receiver<String>,
     audio: Audio,
@@ -174,10 +212,20 @@ fn gnome_loop(
     let start = Instant::now();
     let mut last = Instant::now();
     let mut warnings = Warnings::default();
+    let mut screen_asked: Option<Instant> = None;
     loop {
         let now = Instant::now();
         let dt = now.duration_since(last).as_secs_f32();
         last = now;
+        live.refresh(brain, renderer);
+        let replace_cursor = live.replace_cursor();
+        if screen_asked.is_none_or(|at| now.duration_since(at) >= SCREEN_EVERY) {
+            screen_asked = Some(now);
+            match platform.screen() {
+                Ok(screen) => brain.set_screen(screen),
+                Err(err) => warnings.check("reading the screen size", Err(err)),
+            }
+        }
         let sample = match platform.poll() {
             Ok(sample) => sample,
             Err(err) => {
@@ -205,7 +253,7 @@ fn gnome_loop(
             scroll: sample.scroll,
             dt,
             time: start.elapsed().as_secs_f32(),
-            replace_cursor: opts.replace_cursor,
+            replace_cursor,
             events,
         });
         if let Some(cue) = frame.sound {
@@ -218,15 +266,13 @@ fn gnome_loop(
         }
         warnings.check(
             "toggling the system pointer",
-            platform.set_cursor_hidden(opts.replace_cursor && !frame.paused),
+            platform.set_cursor_hidden(replace_cursor && !frame.paused),
         );
         if frame.paused {
             warnings.check("hiding the cat", platform.hide_overlay());
         } else {
-            // The shell reports no screen size, so the model cannot swap sides at its edges.
-            let placement = renderer.placement(&frame, brain.scale, opts.replace_cursor, None);
-            let pixmap = match renderer.render(&frame, brain.scale, dt, placement) {
-                Ok(pixmap) => pixmap,
+            let (pixmap, offset) = match renderer.render(&frame, brain.scale, dt, replace_cursor) {
+                Ok(rendered) => rendered,
                 Err(err) => {
                     warnings.check("hiding the cat", platform.hide_overlay());
                     warnings.check(
@@ -239,8 +285,8 @@ fn gnome_loop(
             let png = pixmap.encode_png().context("encode png")?;
             let size = pixmap.width() as i32;
             platform.present_png(
-                (frame.x + placement.dx).round() as i32 - size / 2,
-                (frame.y + placement.dy).round() as i32 - size / 2,
+                (frame.x + offset.0).round() as i32 - size / 2,
+                (frame.y + offset.1).round() as i32 - size / 2,
                 &png,
             )?;
         }
@@ -259,7 +305,7 @@ fn x11_loop(
     platform: &mut dyn Platform,
     brain: &mut CatBrain,
     renderer: &mut CatRenderer,
-    opts: &RunOpts,
+    live: Live,
     ipc_rx: Receiver<IpcRequest>,
     tray_rx: Receiver<String>,
     audio: Audio,
@@ -273,11 +319,13 @@ fn x11_loop(
     use winit::platform::x11::WindowAttributesExtX11;
     use winit::window::{Window, WindowAttributes, WindowId, WindowLevel};
 
+    use catcursor_core::Rect;
+
     struct App<'a> {
         platform: &'a mut dyn Platform,
         brain: &'a mut CatBrain,
         renderer: &'a mut CatRenderer,
-        opts: &'a RunOpts,
+        live: Live,
         ipc_rx: Receiver<IpcRequest>,
         tray_rx: Receiver<String>,
         audio: Audio,
@@ -297,6 +345,7 @@ fn x11_loop(
             if self.window.is_some() {
                 return;
             }
+            // Resized to each picture afterwards.
             let size = ((CANVAS as f32) * self.brain.scale).round() as u32;
             let attrs = WindowAttributes::default()
                 .with_title("catcursor")
@@ -346,6 +395,27 @@ fn x11_loop(
             }
             let dt = now.duration_since(self.last).as_secs_f32();
             self.last = now;
+            self.live.refresh(self.brain, self.renderer);
+            let replace_cursor = self.live.replace_cursor();
+            self.brain.set_screen(
+                event_loop
+                    .available_monitors()
+                    .map(|monitor| {
+                        let (at, size) = (monitor.position(), monitor.size());
+                        Rect {
+                            left: at.x as f32,
+                            top: at.y as f32,
+                            right: at.x as f32 + size.width as f32,
+                            bottom: at.y as f32 + size.height as f32,
+                        }
+                    })
+                    .reduce(|a, b| Rect {
+                        left: a.left.min(b.left),
+                        top: a.top.min(b.top),
+                        right: a.right.max(b.right),
+                        bottom: a.bottom.max(b.bottom),
+                    }),
+            );
             let sample = match self.platform.poll() {
                 Ok(s) => s,
                 Err(err) => {
@@ -369,7 +439,7 @@ fn x11_loop(
                 scroll: sample.scroll,
                 dt,
                 time: self.start.elapsed().as_secs_f32(),
-                replace_cursor: self.opts.replace_cursor,
+                replace_cursor,
                 events,
             });
             if let Some(cue) = frame.sound {
@@ -386,47 +456,35 @@ fn x11_loop(
             self.warnings.check(
                 "toggling the system pointer",
                 self.platform
-                    .set_cursor_hidden(self.opts.replace_cursor && !frame.paused),
+                    .set_cursor_hidden(replace_cursor && !frame.paused),
             );
             if frame.paused {
                 window.set_visible(false);
             } else {
-                let screen = event_loop
-                    .available_monitors()
-                    .map(|m| {
-                        let left = m.position().x as f32;
-                        (left, left + m.size().width as f32)
-                    })
-                    .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
-                let placement = self.renderer.placement(
-                    &frame,
-                    self.brain.scale,
-                    self.opts.replace_cursor,
-                    screen,
-                );
-                let pixmap = match self
-                    .renderer
-                    .render(&frame, self.brain.scale, dt, placement)
-                {
-                    Ok(pixmap) => pixmap,
-                    Err(err) => {
-                        self.warnings.check(
-                            "restoring the system pointer",
-                            self.platform.set_cursor_hidden(false),
-                        );
-                        window.set_visible(false);
-                        self.error = Some(err);
-                        event_loop.exit();
-                        return;
-                    }
-                };
+                let (pixmap, offset) =
+                    match self
+                        .renderer
+                        .render(&frame, self.brain.scale, dt, replace_cursor)
+                    {
+                        Ok(rendered) => rendered,
+                        Err(err) => {
+                            self.warnings.check(
+                                "restoring the system pointer",
+                                self.platform.set_cursor_hidden(false),
+                            );
+                            window.set_visible(false);
+                            self.error = Some(err);
+                            event_loop.exit();
+                            return;
+                        }
+                    };
                 window.set_visible(true);
                 let w = pixmap.width();
                 let h = pixmap.height();
                 let _ = window.request_inner_size(PhysicalSize::new(w, h));
                 window.set_outer_position(PhysicalPosition::new(
-                    (frame.x + placement.dx).round() as i32 - w as i32 / 2,
-                    (frame.y + placement.dy).round() as i32 - h as i32 / 2,
+                    (frame.x + offset.0).round() as i32 - w as i32 / 2,
+                    (frame.y + offset.1).round() as i32 - h as i32 / 2,
                 ));
                 if let Some(surface) = self.surface.as_mut() {
                     let drawn = surface
@@ -475,7 +533,7 @@ fn x11_loop(
         platform,
         brain,
         renderer,
-        opts,
+        live,
         ipc_rx,
         tray_rx,
         audio,
@@ -498,7 +556,7 @@ fn x11_loop(
     _platform: &mut dyn Platform,
     _brain: &mut CatBrain,
     _renderer: &mut CatRenderer,
-    _opts: &RunOpts,
+    _live: Live,
     _ipc_rx: Receiver<IpcRequest>,
     _tray_rx: Receiver<String>,
     _audio: Audio,
@@ -552,51 +610,6 @@ fn drain_events(
     events
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Move the pointer to `to`, let the cat settle, and return where on screen the beak
-    /// target of the placed window is, and whether the cat looks left.
-    fn settled_beak(brain: &mut CatBrain, to: (f32, f32), peck: (f32, f32)) -> (f32, f32, bool) {
-        let mut frame = None;
-        for i in 0..200 {
-            frame = Some(brain.tick(&Input {
-                pointer_x: to.0,
-                pointer_y: to.1,
-                buttons: Default::default(),
-                scroll: 0.0,
-                dt: 0.016,
-                time: i as f32 * 0.016,
-                replace_cursor: false,
-                events: Vec::new(),
-            }));
-        }
-        let frame = frame.unwrap();
-        let place = model_placement(&frame, brain.scale, peck, false, Some((0.0, 2000.0)));
-        let left = place.faces_left.unwrap();
-        let x = if left { CANVAS as f32 - peck.0 } else { peck.0 };
-        let half = CANVAS as f32 / 2.0;
-        (
-            frame.x + place.dx + (x - half) * brain.scale,
-            frame.y + place.dy + (peck.1 - half) * brain.scale,
-            left,
-        )
-    }
-
-    #[test]
-    fn model_beak_target_is_on_the_pointer_from_either_side() {
-        let mut brain = CatBrain::new(2.0);
-        let peck = (120.0, 130.0);
-        // Room on the right: sit there looking left. No room: mirror.
-        for (to, faces_left) in [((500.0, 300.0), true), ((1990.0, 700.0), false)] {
-            let (x, y, left) = settled_beak(&mut brain, to, peck);
-            assert_eq!(left, faces_left);
-            assert!((x - to.0).abs() < 1.0 && (y - to.1).abs() < 1.0, "{x},{y}");
-        }
-    }
-}
-
 /// Report each distinct overlay failure once instead of once per frame.
 #[derive(Default)]
 struct Warnings(HashSet<String>);
@@ -608,6 +621,55 @@ impl Warnings {
             if self.0.insert(message.clone()) {
                 eprintln!("catcursor: {message}");
             }
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::model_placement;
+    use crate::model::Points;
+    use catcursor_core::{brain::Pose, Frame, State, Strike, CANVAS};
+
+    #[test]
+    fn the_window_puts_the_body_or_the_beak_where_the_frame_says() {
+        let scale = 2.0;
+        let points = Points {
+            centre: (90.0, 110.0),
+            rest_beak: (130.0, 100.0),
+            strike_beak: (150.0, 140.0),
+        };
+        let mut frame = Frame {
+            x: 500.0,
+            y: 300.0,
+            pose: Pose::default(),
+            state: State::Idle,
+            sound: None,
+            paused: false,
+            aim: None,
+            strike: None,
+            ball: None,
+        };
+        let on_screen = |frame: &Frame, replace: bool, (x, y): (f32, f32)| {
+            let (dx, dy) = model_placement(frame, scale, points, replace);
+            let half = CANVAS as f32 / 2.0;
+            (
+                frame.x + dx + (x - half) * scale,
+                frame.y + dy + (y - half) * scale,
+            )
+        };
+        assert_eq!(on_screen(&frame, false, points.centre), (500.0, 300.0));
+        assert_eq!(on_screen(&frame, true, points.rest_beak), (500.0, 300.0));
+        frame.strike = Some(Strike {
+            x: 700.0,
+            y: 250.0,
+            weight: 1.0,
+        });
+        for replace in [false, true] {
+            assert_eq!(
+                on_screen(&frame, replace, points.strike_beak),
+                (700.0, 250.0)
+            );
         }
     }
 }
