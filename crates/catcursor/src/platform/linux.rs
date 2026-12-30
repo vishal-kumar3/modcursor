@@ -587,9 +587,10 @@ impl Platform for GnomeShell {
         }))
     }
 
-    fn present_png(&mut self, x: i32, y: i32, png: &[u8]) -> Result<()> {
+    fn present(&mut self, x: i32, y: i32, frame: &tiny_skia::Pixmap) -> Result<()> {
+        let png = frame.encode_png().context("encode png")?;
         let proxy = gnome_proxy(&self.conn)?;
-        let _: () = proxy.call("Present", &(x, y, png))?;
+        let _: () = proxy.call("Present", &(x, y, png.as_slice()))?;
         self.shown = true;
         Ok(())
     }

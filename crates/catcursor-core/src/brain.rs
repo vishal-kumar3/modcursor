@@ -384,6 +384,15 @@ impl CatBrain {
         self.body = Some(radius);
     }
 
+    /// Back to the 2D cat, which has no body.
+    pub fn clear_body(&mut self) {
+        self.body = None;
+        self.strike = None;
+        self.spin = 0.0;
+        self.spin_left = 0.0;
+        self.curl = 0.0;
+    }
+
     /// The area a pet with a body should stay inside, if known.
     pub fn set_screen(&mut self, screen: Option<Rect>) {
         self.screen = screen;

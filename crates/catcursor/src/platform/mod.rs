@@ -42,7 +42,8 @@ pub trait Platform {
     fn screen(&mut self) -> Result<Option<Rect>> {
         Ok(None)
     }
-    fn present_png(&mut self, _x: i32, _y: i32, _png: &[u8]) -> Result<()> {
+    /// Draw a frame with its top left corner at `x`, `y`, for shell overlays.
+    fn present(&mut self, _x: i32, _y: i32, _frame: &tiny_skia::Pixmap) -> Result<()> {
         Ok(())
     }
     /// Take a shell-drawn cat off screen (pause and quit).

@@ -78,6 +78,8 @@ pub enum HooksAction {
 pub enum Command {
     /// Run the overlay (default)
     Run,
+    /// Open the settings window
+    Settings,
     /// Send a named reaction to the running overlay
     React {
         event: String,

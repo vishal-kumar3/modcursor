@@ -4,7 +4,7 @@ use crate::config::Config;
 use crate::ipc::{self, IpcRequest};
 use crate::platform::{self, Platform};
 use crate::tray;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use catcursor_core::{render, CatBrain, ExternalEvent, Frame, Input, Settings, CANVAS};
 use std::collections::HashSet;
 use std::fmt::Display;
@@ -22,6 +22,12 @@ struct Live {
     scale: Option<f32>,
     mute: bool,
     replace_cursor: bool,
+    model: Option<String>,
+}
+
+/// The model to load, `None` for the 2D cat.
+fn model_id(id: &str) -> Option<&str> {
+    Some(id).filter(|id| !matches!(*id, "" | "none"))
 }
 
 impl Live {
@@ -43,8 +49,14 @@ impl Live {
                 if new.sound != old.sound && !self.mute {
                     brain.sound_on = new.sound;
                 }
-                if new.model != old.model {
-                    eprintln!("catcursor: restart to change the model");
+                if new.model != old.model && self.model.is_none() {
+                    match CatRenderer::load(model_id(&new.model)) {
+                        Ok(loaded) => {
+                            *renderer = loaded;
+                            renderer.embody(brain);
+                        }
+                        Err(error) => eprintln!("catcursor: keeping the previous model: {error:#}"),
+                    }
                 }
                 configure(brain, renderer, new);
             }
@@ -54,7 +66,6 @@ impl Live {
 
 fn configure(brain: &mut CatBrain, renderer: &mut CatRenderer, settings: &Settings) {
     brain.set_settings(settings.clone());
-    #[cfg(target_os = "linux")]
     if let CatRenderer::Model(model) = renderer {
         model.configure(settings);
     }
@@ -63,7 +74,6 @@ fn configure(brain: &mut CatBrain, renderer: &mut CatRenderer, settings: &Settin
 /// Where the window's centre goes relative to the frame, so that the middle of the model is
 /// on it: its beak when the pet stands in for the pointer, or on the clicked point at the
 /// peak of a strike.
-#[cfg(target_os = "linux")]
 fn model_placement(
     frame: &Frame,
     scale: f32,
@@ -88,7 +98,6 @@ fn model_placement(
 
 enum CatRenderer {
     Vector,
-    #[cfg(target_os = "linux")]
     Model(Box<crate::model::ModelRenderer>),
 }
 
@@ -96,19 +105,16 @@ impl CatRenderer {
     fn load(model: Option<&str>) -> Result<Self> {
         match model {
             None => Ok(Self::Vector),
-            Some(id) => {
-                #[cfg(target_os = "linux")]
-                {
-                    Ok(Self::Model(Box::new(crate::model::ModelRenderer::load(
-                        id,
-                    )?)))
-                }
-                #[cfg(not(target_os = "linux"))]
-                {
-                    let _ = id;
-                    anyhow::bail!("3D models are only supported on Linux")
-                }
-            }
+            Some(id) => Ok(Self::Model(Box::new(crate::model::ModelRenderer::load(
+                id,
+            )?))),
+        }
+    }
+
+    fn embody(&self, brain: &mut CatBrain) {
+        match self {
+            Self::Vector => brain.clear_body(),
+            Self::Model(model) => brain.set_body(model.radius()),
         }
     }
 
@@ -123,7 +129,6 @@ impl CatRenderer {
         match self {
             // The 2D cat keeps its own follow offset.
             Self::Vector => Ok((render(frame, scale), (0.0, 0.0))),
-            #[cfg(target_os = "linux")]
             Self::Model(model) => {
                 let pixmap = model.render(frame, scale, dt)?;
                 let offset = model_placement(frame, scale, model.points(), replace_cursor);
@@ -139,11 +144,12 @@ pub fn run(opts: RunOpts) -> Result<()> {
         scale: opts.scale,
         mute: opts.mute,
         replace_cursor: opts.replace_cursor,
+        model: opts.model,
     };
     let settings = &live.config.settings;
     let mut platform = platform::open(&opts.backend)?;
-    let model = opts.model.as_deref().unwrap_or(&settings.model);
-    let mut renderer = CatRenderer::load(Some(model).filter(|id| !matches!(*id, "" | "none")))?;
+    let model = live.model.as_deref().unwrap_or(&settings.model);
+    let mut renderer = CatRenderer::load(model_id(model))?;
     let info = platform.info();
     eprintln!("catcursor: backend {} ({})", info.backend, info.detail);
 
@@ -154,10 +160,7 @@ pub fn run(opts: RunOpts) -> Result<()> {
     let mut brain = CatBrain::new(opts.scale.unwrap_or(settings.scale));
     brain.sound_on = !opts.mute && settings.sound;
     configure(&mut brain, &mut renderer, settings);
-    #[cfg(target_os = "linux")]
-    if let CatRenderer::Model(model) = &renderer {
-        brain.set_body(model.radius());
-    }
+    renderer.embody(&mut brain);
     if opts.paused {
         brain.tick(&Input {
             pointer_x: 0.0,
@@ -176,7 +179,7 @@ pub fn run(opts: RunOpts) -> Result<()> {
 
     let audio = Audio::new();
     let result = if platform.uses_shell_overlay() {
-        gnome_loop(
+        shell_loop(
             &mut *platform,
             &mut brain,
             &mut renderer,
@@ -200,7 +203,8 @@ pub fn run(opts: RunOpts) -> Result<()> {
     result
 }
 
-fn gnome_loop(
+/// For backends that draw the overlay themselves: the GNOME Shell and Windows.
+fn shell_loop(
     platform: &mut dyn Platform,
     brain: &mut CatBrain,
     renderer: &mut CatRenderer,
@@ -257,7 +261,7 @@ fn gnome_loop(
             events,
         });
         if let Some(cue) = frame.sound {
-            audio.play(cue);
+            audio.play(cue, live.config.settings.sound_volume);
         }
         if brain.wants_quit() {
             warnings.check("hiding the cat", platform.hide_overlay());
@@ -282,12 +286,11 @@ fn gnome_loop(
                     return Err(err);
                 }
             };
-            let png = pixmap.encode_png().context("encode png")?;
             let size = pixmap.width() as i32;
-            platform.present_png(
+            platform.present(
                 (frame.x + offset.0).round() as i32 - size / 2,
                 (frame.y + offset.1).round() as i32 - size / 2,
-                &png,
+                &pixmap,
             )?;
         }
         let sleep = if frame.paused || frame.state == catcursor_core::State::Sleep {
@@ -443,7 +446,7 @@ fn x11_loop(
                 events,
             });
             if let Some(cue) = frame.sound {
-                self.audio.play(cue);
+                self.audio.play(cue, self.live.config.settings.sound_volume);
             }
             if self.brain.wants_quit() {
                 self.warnings.check(
@@ -601,13 +604,26 @@ fn drain_events(
         }
     }
     while let Ok(line) = tray_rx.try_recv() {
-        if line == "sound-toggle" {
+        if line == "settings" {
+            if let Err(error) = open_settings() {
+                eprintln!("catcursor: opening the settings window failed: {error:#}");
+            }
+        } else if line == "sound-toggle" {
             events.push(ExternalEvent::Sound(!brain.sound_on));
         } else if let Ok(ev) = ipc::parse_line(&line) {
             events.push(ev);
         }
     }
     events
+}
+
+/// The settings window runs in its own process, with its own event loop.
+fn open_settings() -> std::io::Result<()> {
+    let mut child = std::process::Command::new(std::env::current_exe()?)
+        .arg("settings")
+        .spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 /// Report each distinct overlay failure once instead of once per frame.
@@ -625,7 +641,7 @@ impl Warnings {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use super::model_placement;
     use crate::model::Points;

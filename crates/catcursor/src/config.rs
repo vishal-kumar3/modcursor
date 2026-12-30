@@ -14,6 +14,9 @@ pub fn path() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("CATCURSOR_CONFIG") {
         return Ok(path.into());
     }
+    #[cfg(windows)]
+    let directory = PathBuf::from(std::env::var_os("APPDATA").context("APPDATA is not set")?);
+    #[cfg(not(windows))]
     let directory = match std::env::var_os("XDG_CONFIG_HOME") {
         Some(directory) if !directory.is_empty() => PathBuf::from(directory),
         _ => PathBuf::from(

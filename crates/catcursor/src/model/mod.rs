@@ -2,7 +2,7 @@ use anyhow::{bail, Context, Result};
 use asset::{Anchor, Model};
 use catcursor_core::{Frame, Settings, State, CANVAS};
 use glam::{Mat3, Mat4, Vec2, Vec3};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use tiny_skia::{Pixmap, PixmapPaint, Transform};
 
 pub mod anim;
@@ -149,6 +149,7 @@ pub struct ModelRenderer {
     radius: f32,
     head_tilt: f32,
     shrink: catcursor_core::settings::Shrink,
+    effects: std::collections::BTreeMap<String, bool>,
     points: Points,
 }
 
@@ -213,6 +214,7 @@ impl ModelRenderer {
             radius,
             head_tilt: defaults.facing.head_tilt,
             shrink: defaults.shrink,
+            effects: defaults.effects,
             points: Points {
                 centre,
                 rest_beak: centre,
@@ -228,6 +230,7 @@ impl ModelRenderer {
         self.rig.body_tilt = settings.facing.body_tilt;
         self.head_tilt = settings.facing.head_tilt;
         self.shrink = settings.shrink;
+        self.effects = settings.effects.clone();
     }
 
     /// Half the size of the model in canvas pixels at scale 1.
@@ -482,6 +485,9 @@ impl ModelRenderer {
             centre.x * pixels * (1.0 - self.size),
             centre.y * pixels * (1.0 - self.size),
         );
+        if self.effects.get(frame.state.as_str()) == Some(&false) {
+            return Ok(pixmap);
+        }
         let mut layout = self.model.setup.effects.clone();
         if frame.strike.is_some() {
             layout.impact = strike_beak.into();
@@ -531,40 +537,52 @@ fn flip(pixmap: &mut Pixmap) {
     }
 }
 
-fn model_directory(id: &str) -> Result<PathBuf> {
-    let exe = std::env::current_exe().context("locating catcursor executable")?;
-    resolve_model_directory(
-        id,
-        std::env::var_os("CATCURSOR_MODELS_DIR")
-            .as_deref()
-            .map(Path::new),
-        &exe,
-    )
+/// Where models added by the user live: `models` beside the config file.
+pub fn user_models_directory() -> Result<PathBuf> {
+    Ok(crate::config::path()?
+        .parent()
+        .context("the config file has no directory")?
+        .join("models"))
 }
 
-fn resolve_model_directory(id: &str, models_dir: Option<&Path>, exe: &Path) -> Result<PathBuf> {
-    if let Some(models_dir) = models_dir {
-        let path = models_dir.join(id);
-        if !path.is_dir() {
-            bail!(
-                "model directory {} not found (CATCURSOR_MODELS_DIR is set; it is used exclusively)",
-                path.display()
-            );
-        }
-        return Ok(path);
+/// Directories searched for models, first match wins. `CATCURSOR_MODELS_DIR` is exclusive.
+pub fn model_directories() -> Result<Vec<PathBuf>> {
+    if let Some(directory) = std::env::var_os("CATCURSOR_MODELS_DIR") {
+        return Ok(vec![directory.into()]);
     }
+    let exe = std::env::current_exe().context("locating catcursor executable")?;
     let exe_dir = exe
         .parent()
         .context("catcursor executable has no parent directory")?;
-    let models_dir = exe_dir.join("../share/catcursor/models");
-    let path = models_dir.join(id);
-    if !path.is_dir() {
-        bail!(
-            "model directory {} not found; set CATCURSOR_MODELS_DIR to a models directory",
-            path.display()
-        );
-    }
-    Ok(path)
+    Ok(user_models_directory()
+        .into_iter()
+        .chain([
+            exe_dir.join("../share/catcursor/models"),
+            // The layout of the Windows package.
+            exe_dir.join("models"),
+        ])
+        .collect())
+}
+
+fn model_directory(id: &str) -> Result<PathBuf> {
+    resolve_model_directory(id, &model_directories()?)
+}
+
+fn resolve_model_directory(id: &str, directories: &[PathBuf]) -> Result<PathBuf> {
+    directories
+        .iter()
+        .map(|directory| directory.join(id))
+        .find(|path| path.is_dir())
+        .with_context(|| {
+            let searched: Vec<_> = directories
+                .iter()
+                .map(|directory| directory.join(id).display().to_string())
+                .collect();
+            format!(
+                "model directory not found (searched {}); CATCURSOR_MODELS_DIR, when set, is used exclusively",
+                searched.join(", ")
+            )
+        })
 }
 
 #[cfg(test)]
@@ -760,16 +778,15 @@ mod tests {
 #[cfg(test)]
 mod model_path_tests {
     use super::resolve_model_directory;
-    use std::path::Path;
+    use std::path::PathBuf;
 
     #[test]
-    fn model_directory_override_is_exclusive() {
-        let exe = Path::new("/usr/bin/catcursor");
-        let override_root = Path::new("/definitely/missing/models");
-        let error = resolve_model_directory("voxel-chicken", Some(override_root), exe)
+    fn a_missing_model_names_every_directory_searched() {
+        let directories = ["/definitely/missing/a", "/definitely/missing/b"].map(PathBuf::from);
+        let error = resolve_model_directory("voxel-chicken", &directories)
             .unwrap_err()
             .to_string();
-        assert!(error.contains("/definitely/missing/models/voxel-chicken"));
-        assert!(error.contains("CATCURSOR_MODELS_DIR"));
+        assert!(error.contains("/definitely/missing/a/voxel-chicken"));
+        assert!(error.contains("/definitely/missing/b/voxel-chicken"));
     }
 }

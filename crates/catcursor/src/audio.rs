@@ -26,12 +26,13 @@ impl Audio {
         }
     }
 
-    pub fn play(&self, cue: SoundCue) {
+    pub fn play(&self, cue: SoundCue, volume: f32) {
         let Some(handle) = &self.handle else { return };
         let wav = wav_for(cue);
         let Ok(sink) = Sink::try_new(handle) else {
             return;
         };
+        sink.set_volume(volume);
         if let Ok(dec) = Decoder::new_wav(Cursor::new(wav)) {
             sink.append(dec);
             sink.detach();

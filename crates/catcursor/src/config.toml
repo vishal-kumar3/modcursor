@@ -6,6 +6,7 @@
 model = ""              # "voxel-chicken" or "fox"; empty draws the 2D cat
 scale = 1.0             # 0.5 to 3.0
 sound = true
+sound_volume = 1.0      # 0 to 1
 replace_cursor = false  # hide the system pointer: the pet is the cursor
 
 # Which animation each event plays. "none" ignores the event.
@@ -53,6 +54,10 @@ command_failed = "confuse"    # needs the shell hooks
 # Sound per animation: meow meow_soft purr hiss chirp thump wake, or "none".
 [sounds]
 # paw_left = "thump"
+
+# (3D) The small 2D effects drawn over a model, per animation. false leaves one out.
+[effects]
+# sleep = false
 
 # The settings from here to [terminal] marked (3D) only affect 3D models.
 

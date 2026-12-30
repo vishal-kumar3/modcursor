@@ -1,19 +1,23 @@
 //! Everything a user can tune. Parsing the file is the caller's job.
 
 use crate::brain::{SoundCue, State};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// An event mapped to this animation does nothing.
 pub const NONE: &str = "none";
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     /// Model id, or empty for the 2D cat. Read at start only.
     pub model: String,
     pub scale: f32,
     pub sound: bool,
+    /// Loudness, 0 to 1.
+    pub sound_volume: f32,
+    /// Animation → `false` to leave out the 2D effects drawn over a 3D model.
+    pub effects: BTreeMap<String, bool>,
     pub replace_cursor: bool,
     pub follow: Follow,
     pub facing: Facing,
@@ -34,7 +38,7 @@ pub struct Settings {
 }
 
 /// How a 3D model keeps company with the pointer. Distances are pixels.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Follow {
     /// Space between the pointer and the resting pet.
@@ -45,7 +49,7 @@ pub struct Follow {
     pub nudge: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Facing {
     /// Higher turns faster.
@@ -55,7 +59,7 @@ pub struct Facing {
     pub body_tilt: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Movement {
     /// Pixels per second above which the pet walks, then runs.
@@ -64,7 +68,7 @@ pub struct Movement {
 }
 
 /// Seconds without movement.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Idle {
     pub sit_after: f32,
@@ -72,7 +76,7 @@ pub struct Idle {
     pub sleep_after: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Shrink {
     /// Resting size of a 3D model, 1.0 to keep it full size.
@@ -80,7 +84,7 @@ pub struct Shrink {
     pub seconds: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Click {
     /// Whether a 3D model dashes to the point of a left click.
@@ -91,7 +95,7 @@ pub struct Click {
     pub drag_distance: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Scroll {
     /// Whether a 3D model curls into a ball.
@@ -101,7 +105,7 @@ pub struct Scroll {
     pub max_turns_per_second: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Shake {
     /// Movement between two samples below this is ignored.
@@ -115,7 +119,7 @@ pub struct Shake {
     pub cooldown_seconds: f32,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Terminal {
     /// Exit codes that are not reported as a failed command.
@@ -123,7 +127,7 @@ pub struct Terminal {
 }
 
 /// Event → animation name, or `none`.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Reactions {
     pub left_click: String,
@@ -146,6 +150,8 @@ impl Default for Settings {
             model: String::new(),
             scale: 1.0,
             sound: true,
+            sound_volume: 1.0,
+            effects: BTreeMap::new(),
             replace_cursor: false,
             follow: Follow::default(),
             facing: Facing::default(),
@@ -348,6 +354,10 @@ impl Settings {
         })
     }
 
+    pub fn effects_enabled(&self, state: State) -> bool {
+        self.effects.get(state.as_str()).copied().unwrap_or(true)
+    }
+
     pub fn sound_for(&self, state: State) -> Option<SoundCue> {
         match self.sounds.get(state.as_str()) {
             Some(name) => SoundCue::from_name(name),
@@ -394,6 +404,19 @@ impl Settings {
         }
         if !(0.5..=3.0).contains(&self.scale) {
             return Err(format!("scale must be 0.5 to 3.0, got {}", self.scale));
+        }
+        if !(0.0..=1.0).contains(&self.sound_volume) {
+            return Err(format!(
+                "sound_volume must be 0 to 1, got {}",
+                self.sound_volume
+            ));
+        }
+        if let Some(name) = self
+            .effects
+            .keys()
+            .find(|name| State::from_name(name).is_none())
+        {
+            return Err(format!("effects.{name}: unknown animation"));
         }
         if !(self.shrink.size > 0.0 && self.shrink.size <= 1.0) {
             return Err(format!(

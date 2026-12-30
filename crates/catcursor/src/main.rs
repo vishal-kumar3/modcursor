@@ -9,9 +9,9 @@ mod hooks;
 mod ipc;
 mod overlay;
 mod platform;
+mod settings_ui;
 mod tray;
 
-#[cfg(target_os = "linux")]
 mod model;
 
 use anyhow::Result;
@@ -29,6 +29,7 @@ fn real_main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
         None | Some(Command::Run) => overlay::run(cli.run_opts()),
+        Some(Command::Settings) => settings_ui::run(),
         Some(Command::React { event, code }) => match code {
             Some(code) => ipc::client_send(&format!("react {event} {code}")),
             None => ipc::client_send(&format!("react {event}")),

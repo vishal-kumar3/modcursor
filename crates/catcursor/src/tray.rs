@@ -75,6 +75,7 @@ mod sni {
 
         fn menu(&self) -> Vec<MenuItem<Self>> {
             vec![
+                item("Settings…", "settings"),
                 item("Pause / resume", "toggle"),
                 item("Toggle sound", "sound-toggle"),
                 item("Quit", "quit"),
