@@ -34,7 +34,7 @@ ALL_CLIPS = (
     "Hiss",
     "Confuse",
 )
-requested_clips = os.environ.get("CATCURSOR_PREVIEW_CLIPS")
+requested_clips = os.environ.get("MODCURSOR_PREVIEW_CLIPS")
 CLIPS = tuple(requested_clips.split(",")) if requested_clips else ALL_CLIPS
 if any(name not in ALL_CLIPS for name in CLIPS):
     raise ValueError(f"Unknown requested clip(s): {requested_clips}")

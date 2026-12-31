@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/catcursor-core", "crates/catcursor"]
+members = ["crates/modcursor-core", "crates/modcursor"]
 resolver = "2"
 
 [workspace.package]
@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 repository = "https://origin.cursor.com/git/harsh-kumar-7p2gf/tmp-1cc6f233eedb7039"
-description = "Desktop cat that follows the pointer"
+description = "Customizable animated cursor that follows the pointer"
 
 [profile.release]
 lto = true

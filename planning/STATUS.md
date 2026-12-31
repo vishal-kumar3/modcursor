@@ -90,7 +90,7 @@ Baseline release binary: 6,355,584 bytes. Existing `.deb`: 1,988,776 bytes.
 ## Final verification
 
 - `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`,
-  `cargo test --locked -p catcursor`, and `cargo test --locked -p catcursor-core` passed.
+  `cargo test --locked -p modcursor`, and `cargo test --locked -p modcursor-core` passed.
 - Both ignored headless GPU tests passed on the hardware adapter and forced lavapipe.
 - Final `./tests/e2e/run.sh` passed the X11 suite in 2D and 3D, all seven requested-model error
   paths, and its integrations. The final-code package passed GNOME 43/46/48 runtime checks in
@@ -129,7 +129,7 @@ Baseline release binary: 6,355,584 bytes. Existing `.deb`: 1,988,776 bytes.
 
 ## Motion expansion verification
 
-- `cargo test --locked -p catcursor-core` passed.
+- `cargo test --locked -p modcursor-core` passed.
 - Core speed/direction tests and model all-state motion/stride-scaling tests passed.
 - Hardware Vulkan model rendering passed; packaged X11 2D and llvmpipe 3D E2E checks passed.
 - The Debian package rebuilt successfully and `./tests/e2e/run.sh` passed with zero failures.

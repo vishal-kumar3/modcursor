@@ -1,4 +1,4 @@
-# Asset and tool survey: rigged cat for catcursor
+# Asset and tool survey: rigged cat for modcursor
 
 Checked: 2026-12-30. Sources are the primary pages or repo files cited per row. "Unverified" means I could not fetch the primary source, so the claim is not confirmed.
 

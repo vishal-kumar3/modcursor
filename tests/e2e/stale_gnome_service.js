@@ -3,7 +3,7 @@ const GLib = imports.gi.GLib;
 
 const xml = `
 <node>
-  <interface name="org.catcursor.Gnome">
+  <interface name="org.modcursor.Gnome">
     <method name="Ping">
       <arg type="s" direction="out"/>
     </method>
@@ -54,10 +54,10 @@ const service = {
 
 const connection = Gio.bus_get_sync(Gio.BusType.SESSION, null);
 const exported = Gio.DBusExportedObject.wrapJSObject(xml, service);
-exported.export(connection, "/org/catcursor/Gnome");
+exported.export(connection, "/org/modcursor/Gnome");
 Gio.bus_own_name_on_connection(
     connection,
-    "org.catcursor.Gnome",
+    "org.modcursor.Gnome",
     Gio.BusNameOwnerFlags.NONE,
     null,
     null

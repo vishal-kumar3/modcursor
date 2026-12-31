@@ -535,12 +535,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "catcursor"
+name = "modcursor"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytemuck",
- "catcursor-core",
+ "modcursor-core",
  "clap",
  "eframe",
  "glam",
@@ -566,7 +566,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "catcursor-core"
+name = "modcursor-core"
 version = "0.1.0"
 dependencies = [
  "serde",

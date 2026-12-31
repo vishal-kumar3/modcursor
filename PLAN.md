@@ -1,6 +1,6 @@
 # Plan
 
-Native desktop cat that follows the pointer, inspired by bitan_builds' Cat cursor.
+Customizable animated cursor that follows the pointer, with support for different models.
 Original art, animation, and sounds. Linux first, Windows later.
 
 ## Goals
@@ -19,8 +19,8 @@ Original art, animation, and sounds. Linux first, Windows later.
 
 Rust workspace:
 
-- `catcursor-core`: state machine, poses, original tiny-skia drawing, WAV synthesis. No OS calls.
-- `catcursor`: winit overlay, platform backends, tray, IPC, CLI, rodio playback.
+- `modcursor-core`: state machine, poses, original tiny-skia drawing, WAV synthesis. No OS calls.
+- `modcursor`: winit overlay, platform backends, tray, IPC, CLI, rodio playback.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the layout, the X11 shape-mask present path, and the Windows roadmap.
 

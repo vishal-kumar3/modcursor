@@ -1,7 +1,7 @@
 [
   {
     "id": "cli", "name": "CLI front end", "kind": "component", "parent": null, "col": 0, "row": 1,
-    "crate": "catcursor", "boundary": "client", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "crate": "modcursor", "boundary": "client", "platforms": ["linux", "windows"], "linuxOnly": false,
     "libraries": ["clap"],
     "summary": {"text": "Parses the command line, then either runs the overlay, sends one control line to it, or performs a local action.", "cite": ["main.dispatch", "cli.struct"]},
     "responsibility": [{"text": "Command dispatch: run, control commands, autostart and shell-hook help.", "cite": "main.dispatch"}],
@@ -10,7 +10,7 @@
     "outputs": [{"text": "RunOpts for the daemon, or a protocol line such as 'react <event>' or 'scale <value>'.", "cite": ["cli.run_opts", "main.dispatch"]}],
     "api": [{"text": "Cli::run_opts() and parse_scale() (accepts 0.5 to 3.0).", "cite": ["cli.run_opts", "cli.parse_scale"]}],
     "internals": [
-      {"text": "main() prints any error as 'catcursor: …' and exits 1.", "cite": "main.entry"},
+      {"text": "main() prints any error as 'modcursor: …' and exits 1.", "cite": "main.entry"},
       {"text": "install-shell only prints instructions.", "cite": "cli.shell_help"}
     ],
     "flow": [
@@ -27,7 +27,7 @@
   },
   {
     "id": "overlay", "name": "Overlay runtime", "kind": "component", "parent": null, "col": 2, "row": 1,
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
     "libraries": ["winit", "softbuffer", "raw-window-handle", "tiny-skia"],
     "summary": {"text": "The daemon's main thread: starts the services, runs one frame loop and ties input, brain, renderer, audio and platform together.", "cite": "overlay.run"},
     "responsibility": [{"text": "Own the platform backend, the CatBrain, the renderer and the audio handle for the life of the daemon.", "cite": "overlay.run"}],
@@ -42,7 +42,7 @@
       {"text": "Run the selected frame loop until quit or error, then remove the socket.", "cite": "overlay.run_loop_select"}
     ],
     "dependencies": [
-      {"name": "catcursor-core", "text": "CatBrain decides behaviour; render() draws the 2D cat.", "cite": ["overlay.run", "overlay.renderer_impl"]},
+      {"name": "modcursor-core", "text": "CatBrain decides behaviour; render() draws the 2D cat.", "cite": ["overlay.run", "overlay.renderer_impl"]},
       {"name": "winit + softbuffer", "text": "X11 window and software present path.", "cite": ["overlay.x11_loop", "doc.present"]}
     ],
     "failures": [
@@ -54,7 +54,7 @@
   },
   {
     "id": "overlay.startup", "name": "Startup and loop selection", "kind": "component", "parent": "overlay",
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": false,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": false,
     "summary": {"text": "overlay::run builds every long-lived object and picks a frame loop.", "cite": "overlay.run"},
     "responsibility": [{"text": "Construct the backend, renderer, channels, brain and audio in order.", "cite": "overlay.run"}],
     "state": [{"text": "CatRenderer is Vector, or Model (Linux only).", "cite": "overlay.renderer"}],
@@ -73,7 +73,7 @@
   },
   {
     "id": "overlay.x11loop", "name": "X11 frame loop", "kind": "component", "parent": "overlay",
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
     "libraries": ["winit", "softbuffer", "raw-window-handle"],
     "summary": {"text": "A winit ApplicationHandler that ticks the brain and draws into a small override-redirect window.", "cite": "overlay.x11_loop"},
     "responsibility": [{"text": "Create the overlay window and present one frame per due tick.", "cite": ["overlay.x11_resumed", "overlay.x11_tick"]}],
@@ -97,7 +97,7 @@
   },
   {
     "id": "overlay.gnomeloop", "name": "GNOME frame loop", "kind": "component", "parent": "overlay",
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
     "summary": {"text": "A sleep-based loop that sends PNG frames to the Shell extension.", "cite": "overlay.gnome_loop"},
     "responsibility": [{"text": "Drive the brain and push frames without creating any window.", "cite": "overlay.gnome_loop"}],
     "execution": [{"text": "Plain loop with thread::sleep: 16 ms normally, 80 ms when paused or asleep.", "cite": "overlay.gnome_loop"}],
@@ -114,7 +114,7 @@
   },
   {
     "id": "overlay.events", "name": "Event drain and warnings", "kind": "component", "parent": "overlay",
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
     "summary": {"text": "Turns IPC requests and tray lines into ExternalEvents, answering each IPC client.", "cite": "overlay.drain"},
     "responsibility": [{"text": "Answer 'status' and resolve 'sound toggle' using current brain state; parse everything else.", "cite": "overlay.drain"}],
     "inputs": [{"text": "Receiver<IpcRequest> and Receiver<String> (tray), read with try_recv.", "cite": "overlay.drain"}],
@@ -124,8 +124,8 @@
     "tests": [{"text": "Socket rejects bad values and applies reactions.", "cite": "e2e.x11_ipc"}]
   },
   {
-    "id": "core", "name": "catcursor-core", "kind": "component", "parent": null, "col": 3, "row": 1,
-    "crate": "catcursor-core", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "id": "core", "name": "modcursor-core", "kind": "component", "parent": null, "col": 3, "row": 1,
+    "crate": "modcursor-core", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
     "libraries": ["tiny-skia"],
     "summary": {"text": "OS-free behaviour, 2D drawing and sound synthesis.", "cite": ["core.lib", "doc.core_rule"]},
     "responsibility": [{"text": "Decide what the cat does, draw it, and synthesise its sounds, with no OS calls or I/O.", "cite": ["doc.core_rule", "core.lib"]}],
@@ -138,7 +138,7 @@
   },
   {
     "id": "core.brain", "name": "brain: CatBrain", "kind": "component", "parent": "core",
-    "crate": "catcursor-core", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "crate": "modcursor-core", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
     "summary": {"text": "Deterministic state machine advanced by CatBrain::tick with caller-supplied time.", "cite": "brain.tick"},
     "responsibility": [{"text": "Chase the pointer, react to input and events, and produce the pose.", "cite": ["brain.tick", "brain.pose"]}],
     "api": [{"text": "new(scale), tick(&Input) -> Frame, wants_quit(), paused(), state(); public scale and sound_on.", "cite": ["brain.struct", "brain.tick"]}],
@@ -165,7 +165,7 @@
   },
   {
     "id": "core.draw", "name": "draw: 2D renderer", "kind": "component", "parent": "core",
-    "crate": "catcursor-core", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "crate": "modcursor-core", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
     "libraries": ["tiny-skia"],
     "summary": {"text": "Draws one Frame into a transparent RGBA pixmap.", "cite": "draw.render"},
     "api": [{"text": "render(&Frame, scale) -> Pixmap; render_icon(size); CANVAS = 160.", "cite": ["draw.render", "draw.render_icon", "draw.canvas"]}],
@@ -177,7 +177,7 @@
   },
   {
     "id": "core.sound", "name": "sound: synthesis", "kind": "component", "parent": "core",
-    "crate": "catcursor-core", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "crate": "modcursor-core", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
     "summary": {"text": "Synthesises a short WAV for each SoundCue.", "cite": "sound.wav_for"},
     "api": [{"text": "wav_for(SoundCue) -> Vec<u8>.", "cite": "sound.wav_for"}],
     "responsibility": [{"text": "Generate original meow, purr, hiss, chirp, thump and wake audio in memory.", "cite": "sound.wav_for"}],
@@ -186,7 +186,7 @@
   },
   {
     "id": "ipc", "name": "IPC control channel", "kind": "component", "parent": null, "col": 1, "row": 1,
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
     "libraries": ["interprocess", "libc"],
     "summary": {"text": "Line-based local socket: one command and one reply per connection.", "cite": ["ipc.serve", "ipc.client_send"]},
     "responsibility": [{"text": "Single-instance guard and transport between CLI clients and the frame loop.", "cite": ["ipc.spawn_server", "ipc.client_send"]}],
@@ -200,8 +200,8 @@
   },
   {
     "id": "ipc.server", "name": "Socket server thread", "kind": "component", "parent": "ipc",
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
-    "summary": {"text": "The 'catcursor-ipc' thread forwards each line to the frame loop and waits for its reply.", "cite": ["ipc.spawn_server", "ipc.serve"]},
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "summary": {"text": "The 'modcursor-ipc' thread forwards each line to the frame loop and waits for its reply.", "cite": ["ipc.spawn_server", "ipc.serve"]},
     "responsibility": [{"text": "Accept connections one at a time.", "cite": "ipc.serve"}],
     "state": [{"text": "IpcRequest carries the line and a per-request reply Sender.", "cite": "ipc.request"}],
     "execution": [{"text": "Dedicated named thread; replies come back over an mpsc channel.", "cite": ["ipc.spawn_server", "ipc.serve"]}],
@@ -219,7 +219,7 @@
   },
   {
     "id": "ipc.client", "name": "Socket client", "kind": "component", "parent": "ipc",
-    "crate": "catcursor", "boundary": "client", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "crate": "modcursor", "boundary": "client", "platforms": ["linux", "windows"], "linuxOnly": false,
     "summary": {"text": "client_send writes one line, prints the reply and exits 1 on an error reply.", "cite": "ipc.client_send"},
     "api": [{"text": "client_send(&str) -> Result<()>.", "cite": "ipc.client_send"}],
     "failures": [{"text": "'overlay is not running' when nothing is listening.", "cite": "ipc.client_send"}],
@@ -227,7 +227,7 @@
   },
   {
     "id": "ipc.protocol", "name": "Protocol parser", "kind": "component", "parent": "ipc",
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
     "summary": {"text": "parse_line maps text to ExternalEvent and rejects invalid sound or scale values.", "cite": "ipc.parse_line"},
     "api": [{"text": "parse_line(&str) -> Result<ExternalEvent, String>.", "cite": "ipc.parse_line"}],
     "internals": [{"text": "An unknown command word becomes a reaction; 'react' without a name meows.", "cite": "ipc.parse_line"}],

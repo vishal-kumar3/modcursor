@@ -3,7 +3,7 @@
     "id": "gnome-ext", "name": "GNOME Shell extensions", "kind": "extension", "parent": null, "col": 2, "row": 3,
     "crate": null, "boundary": "gnome-shell", "platforms": ["linux"], "linuxOnly": true,
     "libraries": ["Clutter", "Cogl", "Gio", "St", "Meta"],
-    "summary": {"text": "Runs inside GNOME Shell: exports org.catcursor.Gnome, draws the cat, reads the pointer and hides the cursor.", "cite": ["gnome45.enable", "gnome43.enable", "doc.gnome"]},
+    "summary": {"text": "Runs inside GNOME Shell: exports org.modcursor.Gnome, draws the cat, reads the pointer and hides the cursor.", "cite": ["gnome45.enable", "gnome43.enable", "doc.gnome"]},
     "responsibility": [{"text": "Provide what a Wayland client cannot: global pointer and a click-through top layer.", "cite": "doc.gnome"}],
     "api": [{"text": "Ping, GetPointer -> (i,i,u,d), Present(i,i,ay), Hide, SetCursorHidden(b).", "cite": ["gnome45.iface", "gnome43.iface"]}],
     "scope": [{"text": "Two trees with the same D-Bus interface; behaviour changes belong in both.", "cite": "doc.gnome_rule"}],
@@ -52,8 +52,8 @@
     "crate": null, "boundary": "shell", "platforms": ["linux"], "linuxOnly": true,
     "libraries": ["bash", "zsh", "fish"],
     "summary": {"text": "Opt-in bash, zsh and fish hooks that report unknown commands and optional nonzero exits.", "cite": ["hook.bash", "hook.zsh", "hook.fish"]},
-    "responsibility": [{"text": "Run 'catcursor react …' in the background and keep the shell's existing handler behaviour.", "cite": ["hook.bash", "hook.zsh", "hook.fish"]}],
-    "inputs": [{"text": "Command-not-found handler calls; CATCURSOR_HOOK_EXIT=1 for exit status.", "cite": ["hook.bash", "hook.bash_exit"]}],
+    "responsibility": [{"text": "Run 'modcursor react …' in the background and keep the shell's existing handler behaviour.", "cite": ["hook.bash", "hook.zsh", "hook.fish"]}],
+    "inputs": [{"text": "Command-not-found handler calls; MODCURSOR_HOOK_EXIT=1 for exit status.", "cite": ["hook.bash", "hook.bash_exit"]}],
     "failures": [{"text": "Output and errors of the react call are discarded, so a stopped daemon is silent.", "cite": ["hook.bash", "hook.zsh", "hook.fish"]}],
     "tests": [{"text": "Each shell reacts and still prints its usual error.", "cite": ["e2e.hooks", "e2e.pty"]}]
   },
@@ -62,13 +62,13 @@
     "crate": null, "boundary": "install", "platforms": ["linux"], "linuxOnly": true,
     "summary": {"text": "Builds the .deb or installs from source, shipping the binary, hooks, extensions, desktop entry and model.", "cite": ["pkg.build", "install.ext"]},
     "responsibility": [{"text": "Deliver runtime files and declare runtime libraries.", "cite": ["pkg.build", "pkg.control"]}],
-    "inputs": [{"text": "Workspace members catcursor-core and catcursor.", "cite": "workspace.manifest"}],
-    "outputs": [{"text": "dist/catcursor_<version>_<arch>.deb and SHA256SUMS.", "cite": "pkg.checksums"}],
+    "inputs": [{"text": "Workspace members modcursor-core and modcursor.", "cite": "workspace.manifest"}],
+    "outputs": [{"text": "dist/modcursor_<version>_<arch>.deb and SHA256SUMS.", "cite": "pkg.checksums"}],
     "internals": [
       {"text": "build-deb rebuilds with --locked when cargo exists.", "cite": "pkg.build"},
       {"text": "install.sh builds only if the release binary is missing.", "cite": "install.build"},
       {"text": "install.sh picks gnome/43 below Shell 45, otherwise gnome/45.", "cite": "install.ext"},
-      {"text": "The desktop entry runs 'catcursor run'.", "cite": "desktop.entry"}
+      {"text": "The desktop entry runs 'modcursor run'.", "cite": "desktop.entry"}
     ],
     "dependencies": [{"name": "libx11, libxi, libxfixes, ALSA …", "text": "X11 libraries are loaded at run time, so Depends must list them.", "cite": ["pkg.control", "doc.x11libs"]}],
     "failures": [{"text": "install.sh reports a missing cargo and exits.", "cite": "install.build"}],

@@ -1,7 +1,7 @@
 [
   {
     "id": "platform", "name": "Platform layer", "kind": "component", "parent": null, "col": 2, "row": 2,
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
     "libraries": ["x11rb", "zbus"],
     "summary": {"text": "The Platform trait and its backends answer OS questions: pointer, cursor visibility, presentation and volume changes.", "cite": "platform.trait"},
     "responsibility": [{"text": "Keep OS code behind one trait.", "cite": ["platform.trait", "doc.core_rule"]}],
@@ -16,7 +16,7 @@
   },
   {
     "id": "platform.select", "name": "Backend selection", "kind": "component", "parent": "platform",
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
     "summary": {"text": "Picks GNOME or X11 from --backend and the session environment.", "cite": "linux.open"},
     "inputs": [{"text": "--backend, XDG_SESSION_TYPE, WAYLAND_DISPLAY, XDG_CURRENT_DESKTOP, XDG_SESSION_DESKTOP, DISPLAY.", "cite": ["linux.open", "linux.is_gnome"]}],
     "flow": [
@@ -32,7 +32,7 @@
   },
   {
     "id": "platform.x11", "name": "X11 backend", "kind": "component", "parent": "platform",
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
     "libraries": ["x11rb", "XInput2", "XFixes", "XShape"],
     "summary": {"text": "Reads the pointer, hides the cursor and shapes the overlay window over X11.", "cite": ["linux.x11_struct", "linux.x11_connect"]},
     "responsibility": [{"text": "Platform implementation for X11 and XWayland.", "cite": ["linux.x11_poll", "linux.x11_cursor", "linux.x11_shape"]}],
@@ -54,10 +54,10 @@
   },
   {
     "id": "platform.gnome", "name": "GNOME D-Bus client", "kind": "component", "parent": "platform",
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
     "libraries": ["zbus"],
     "summary": {"text": "Platform implementation that delegates pointer, drawing and cursor to the Shell extension.", "cite": ["linux.gnome_struct", "linux.gnome_proxy"]},
-    "responsibility": [{"text": "Call org.catcursor.Gnome: Ping, GetPointer, Present, Hide, SetCursorHidden.", "cite": ["linux.gnome_connect", "linux.gnome_poll", "linux.gnome_present", "linux.gnome_hide", "linux.gnome_cursor"]}],
+    "responsibility": [{"text": "Call org.modcursor.Gnome: Ping, GetPointer, Present, Hide, SetCursorHidden.", "cite": ["linux.gnome_connect", "linux.gnome_poll", "linux.gnome_present", "linux.gnome_hide", "linux.gnome_cursor"]}],
     "state": [{"text": "Session bus connection, hidden and shown flags, VolumeWatch.", "cite": "linux.gnome_struct"}],
     "execution": [{"text": "Blocking zbus calls on the main thread; a proxy is created per call.", "cite": ["linux.gnome_proxy", "linux.gnome_poll"]}],
     "dependencies": [{"name": "zbus", "text": "Session D-Bus client.", "cite": "linux.gnome_connect"}],
@@ -66,7 +66,7 @@
   },
   {
     "id": "platform.volume", "name": "Volume watcher", "kind": "component", "parent": "platform",
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
     "libraries": ["pactl"],
     "summary": {"text": "Watches `pactl subscribe` and flags real default-sink volume or mute changes.", "cite": "linux.watch_volume"},
     "api": [{"text": "VolumeWatch::start() and take(), used by both Linux backends.", "cite": ["linux.volume_watch", "linux.x11_connect", "linux.gnome_connect"]}],
@@ -81,7 +81,7 @@
   },
   {
     "id": "platform.windows", "name": "Windows stub", "kind": "component", "parent": "platform",
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["windows"], "linuxOnly": false,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["windows"], "linuxOnly": false,
     "summary": {"text": "Compiles, but pointer and cursor calls return 'not implemented'.", "cite": "windows.stub"},
     "failures": [{"text": "poll and set_cursor_hidden bail with a message.", "cite": "windows.stub"}],
     "rationale": [{"text": "Planned implementation is recorded in the roadmap.", "cite": "doc.windows"}],
@@ -89,7 +89,7 @@
   },
   {
     "id": "tray", "name": "Tray menu", "kind": "component", "parent": null, "col": 1, "row": 2,
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
     "libraries": ["ksni"],
     "summary": {"text": "StatusNotifierItem with Pause/resume, Toggle sound and Quit.", "cite": "tray.menu"},
     "responsibility": [{"text": "Offer menu control without a GTK loop.", "cite": ["tray.spawn", "doc.tray"]}],
@@ -105,7 +105,7 @@
   },
   {
     "id": "audio", "name": "Audio output", "kind": "component", "parent": null, "col": 3, "row": 2,
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux", "windows"], "linuxOnly": false,
     "libraries": ["rodio"],
     "summary": {"text": "Plays the core's synthesised WAV cues.", "cite": "audio.play"},
     "api": [{"text": "Audio::new() and play(SoundCue).", "cite": ["audio.new", "audio.play"]}],
@@ -120,17 +120,17 @@
   },
   {
     "id": "autostart", "name": "Autostart", "kind": "component", "parent": null, "col": 0, "row": 2,
-    "crate": "catcursor", "boundary": "client", "platforms": ["linux"], "linuxOnly": true,
+    "crate": "modcursor", "boundary": "client", "platforms": ["linux"], "linuxOnly": true,
     "summary": {"text": "Writes or removes an XDG autostart desktop entry.", "cite": "autostart.set"},
     "responsibility": [{"text": "Start '<current exe> run' at login.", "cite": "autostart.set"}],
     "inputs": [{"text": "enable or disable; XDG_CONFIG_HOME or HOME.", "cite": ["autostart.set", "autostart.dir"]}],
-    "outputs": [{"text": "catcursor.desktop in the autostart directory.", "cite": "autostart.set"}],
+    "outputs": [{"text": "modcursor.desktop in the autostart directory.", "cite": "autostart.set"}],
     "failures": [{"text": "Missing HOME, write errors and non-Linux platforms are reported as errors.", "cite": ["autostart.set", "autostart.dir"]}],
     "tests": [{"text": "Enable writes the entry and disable removes it.", "cite": "e2e.x11_autostart"}]
   },
   {
     "id": "model", "name": "3D model renderer", "kind": "component", "parent": null, "col": 4, "row": 1,
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
     "libraries": ["wgpu", "gltf", "glam", "pollster", "bytemuck", "serde_json", "png"],
     "summary": {"text": "Optional --model path: loads a GLB package, animates it and renders offscreen into the same pixmap boundary as the 2D cat.", "cite": ["model.render", "overlay.renderer_impl"]},
     "responsibility": [{"text": "Turn a Frame into a Pixmap using a 3D asset.", "cite": "model.render"}],
@@ -148,7 +148,7 @@
   },
   {
     "id": "model.asset", "name": "asset: package loader", "kind": "component", "parent": "model",
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
     "libraries": ["gltf", "serde_json", "png"],
     "summary": {"text": "Reads manifest.json and an embedded GLB into a validated Model.", "cite": "asset.load"},
     "api": [{"text": "asset::load(dir) -> Result<Model>.", "cite": "asset.load"}],
@@ -163,7 +163,7 @@
   },
   {
     "id": "model.anim", "name": "anim: pose sampling", "kind": "component", "parent": "model",
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
     "libraries": ["glam"],
     "summary": {"text": "Samples keyframes, adds per-state procedural motion, blends and builds world matrices.", "cite": ["anim.sample", "anim.motion"]},
     "api": [{"text": "sample, apply_frame_motion, blend, world_matrices.", "cite": ["anim.sample", "anim.motion", "anim.blend", "anim.world"]}],
@@ -172,7 +172,7 @@
   },
   {
     "id": "model.gpu", "name": "gpu: offscreen wgpu", "kind": "component", "parent": "model",
-    "crate": "catcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
+    "crate": "modcursor", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": true,
     "libraries": ["wgpu", "pollster", "bytemuck"],
     "summary": {"text": "Headless Vulkan/GL pipeline with texture readback; no surface or swapchain.", "cite": ["gpu.new", "gpu.render"]},
     "api": [{"text": "Gpu::new(texture) and render(vertices, indices, size) -> Pixmap.", "cite": ["gpu.new", "gpu.render"]}],

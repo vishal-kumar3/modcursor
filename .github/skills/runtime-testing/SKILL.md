@@ -1,6 +1,6 @@
 ---
 name: runtime-testing
-description: Test the built catcursor .deb in Docker (X11, tray, volume, shell hooks, GNOME Shell). Use after changing runtime behaviour, packaging or the extensions.
+description: Test the built modcursor .deb in Docker (X11, tray, volume, shell hooks, GNOME Shell). Use after changing runtime behaviour, packaging or the extensions.
 ---
 
 # Runtime testing

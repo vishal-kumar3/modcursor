@@ -7,7 +7,7 @@
 # mismatch" over plain HTTP.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-DEB=$(ls "$ROOT"/dist/catcursor_*.deb | tail -1)
+DEB=$(ls "$ROOT"/dist/modcursor_*.deb | tail -1)
 [ $# -gt 0 ] || set -- 43 46 48
 
 rc=0
@@ -18,7 +18,7 @@ for variant in "$@"; do
     48) base=debian:trixie-slim ;;
     *) echo "unknown variant $variant" >&2; exit 2 ;;
   esac
-  image=catcursor-e2e-gnome$variant
+  image=modcursor-e2e-gnome$variant
   name=$image-$$
   docker build -q -t "$image" - >/dev/null <<EOF
 FROM $base
@@ -30,12 +30,12 @@ RUN echo 'Acquire::Retries "5"; Acquire::http::Pipeline-Depth "0";' >/etc/apt/ap
     pipewire xwayland procps python3-dbusmock libvulkan1 mesa-vulkan-drivers libegl1 libgl1-mesa-dri >/dev/null
 EOF
   docker run -d --name "$name" "$image" sleep 600 >/dev/null
-  docker cp "$DEB" "$name:/tmp/catcursor.deb"
+  docker cp "$DEB" "$name:/tmp/modcursor.deb"
   docker cp "$ROOT/tests/e2e/gnome_inside.sh" "$name:/tmp/gnome_inside.sh"
   docker cp "$ROOT/tests/e2e/wayland_input_probe.py" "$name:/tmp/wayland_input_probe.py"
   docker cp "$ROOT/tests/e2e/stale_gnome_service.js" "$name:/root/stale_gnome_service.js"
   echo "== GNOME extension $variant on $base"
-  docker exec "$name" sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends /tmp/catcursor.deb >/dev/null' &&
+  docker exec "$name" sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends /tmp/modcursor.deb >/dev/null' &&
     docker exec "$name" bash /tmp/gnome_inside.sh "$variant" || rc=1
   docker exec -e MODEL=voxel-chicken -e OUT=/tmp/e2e/3d "$name" \
     bash /tmp/gnome_inside.sh "$variant" || rc=1

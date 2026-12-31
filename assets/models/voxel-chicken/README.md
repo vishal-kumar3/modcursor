@@ -27,7 +27,7 @@ This model package contains a voxel-style chicken and embedded glTF animations:
 - `Confuse`
 - `Typing`
 
-Every catcursor state maps directly to its named clip in `manifest.json`; no behavior uses a
+Every modcursor state maps directly to its named clip in `manifest.json`; no behavior uses a
 fallback. Walk uses `Move`, run uses `Walk`, sleep uses the breathing `Rest` loop, and wake,
 sit and lie down each have dedicated clips. The rest pose of `LieDown` matches the first frame
 of `Rest`.

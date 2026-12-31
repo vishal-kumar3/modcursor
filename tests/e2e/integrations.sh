@@ -13,7 +13,7 @@ FAILS=0
 ok()   { echo "PASS  $1"; }
 bad()  { echo "FAIL  $1"; FAILS=$((FAILS + 1)); }
 check() { local name=$1; shift; if "$@" >/dev/null 2>&1; then ok "$name"; else bad "$name"; fi; }
-field() { catcursor status 2>/dev/null | tr ' ' '\n' | sed -n "s/^$1=//p"; }
+field() { modcursor status 2>/dev/null | tr ' ' '\n' | sed -n "s/^$1=//p"; }
 is()    { [ "$(field "$1")" = "$2" ]; }
 wait_for() { for _ in $(seq 30); do eval "$1" && return 0; sleep 0.1; done; return 1; }
 
@@ -31,9 +31,9 @@ python3 "$HERE/tray_host.py" >"$OUT/tray.log" 2>&1 &
 HOST=$!
 wait_for '[ -e /tmp/tray-ready ]'
 
-catcursor --mute >"$OUT/integrations-daemon.log" 2>&1 &
+modcursor --mute >"$OUT/integrations-daemon.log" 2>&1 &
 APP=$!
-check "daemon starts" wait_for 'catcursor status >/dev/null 2>&1'
+check "daemon starts" wait_for 'modcursor status >/dev/null 2>&1'
 sleep 1.5
 
 check "tray icon registers" grep -q registered "$OUT/tray.log"
@@ -44,7 +44,7 @@ click "Pause / resume"
 check "tray menu resumes" is paused false
 click "Toggle sound"
 check "tray menu toggles sound" is sound true
-catcursor sound off >/dev/null
+modcursor sound off >/dev/null
 
 sleep 3
 head -c 40000 /dev/zero | paplay --raw
@@ -55,20 +55,20 @@ check "volume change meows" wait_for 'is state volume'
 sleep 3
 pactl set-sink-mute test 1
 check "mute change meows" wait_for 'is state volume'
-catcursor pause >/dev/null; sleep 0.3
+modcursor pause >/dev/null; sleep 0.3
 pactl set-sink-mute test 0; sleep 0.8
 check "volume change does not wake a paused cat" is paused true
-catcursor resume >/dev/null
+modcursor resume >/dev/null
 
 click "Quit"
 check "tray menu quits" wait_for '! kill -0 $APP 2>/dev/null'
 APP=
 
-# Shell hooks, against a fake catcursor that records its arguments.
+# Shell hooks, against a fake modcursor that records its arguments.
 mkdir -p /tmp/fake
-printf '#!/bin/sh\necho "$*" >>/tmp/fake/calls\n' >/tmp/fake/catcursor
-chmod +x /tmp/fake/catcursor
-hooks=/usr/share/catcursor/shell
+printf '#!/bin/sh\necho "$*" >>/tmp/fake/calls\n' >/tmp/fake/modcursor
+chmod +x /tmp/fake/modcursor
+hooks=/usr/share/modcursor/shell
 # Type commands into an interactive shell, recording what the hook sent.
 drive() {
   local input=$1; shift
@@ -85,12 +85,12 @@ for shell in bash zsh fish; do
     zsh)  args=(zsh -f) ;;
     fish) args=(fish --no-config) ;;
   esac
-  drive "source $hooks/catcursor.$shell
+  drive "source $hooks/modcursor.$shell
 no-such-command-xyz" "${args[@]}"
   check "$shell: unknown command reacts" sent command-not-found
   cat "$OUT/shell.log" >"$OUT/shell-$shell.log"
   check "$shell: usual error is still printed" grep -qiE 'not found|unknown command' "$OUT/shell-$shell.log"
-  drive "source $hooks/catcursor.$shell
+  drive "source $hooks/modcursor.$shell
 false
 
 true" "${args[@]}"
@@ -99,8 +99,8 @@ true" "${args[@]}"
   check "$shell: hook raises no errors" eval '! grep -qiE "read-only|syntax error" "$OUT/shell.log"'
 done
 
-check "desktop entry is valid" desktop-file-validate /usr/share/applications/catcursor.desktop
-check "desktop icon is installed" [ -f /usr/share/icons/hicolor/256x256/apps/catcursor.png ]
+check "desktop entry is valid" desktop-file-validate /usr/share/applications/modcursor.desktop
+check "desktop icon is installed" [ -f /usr/share/icons/hicolor/256x256/apps/modcursor.png ]
 
 echo "daemon log:"; grep -v '^ALSA' "$OUT/integrations-daemon.log" | sed 's/^/  /'
 echo "failures: $FAILS"

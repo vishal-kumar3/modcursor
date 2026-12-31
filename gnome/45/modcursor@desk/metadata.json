@@ -1,0 +1,7 @@
+{
+  "uuid": "modcursor@desk",
+  "name": "Modcursor overlay",
+  "description": "Draws the selected cursor model on GNOME Shell and reports the global pointer.",
+  "shell-version": ["45", "46", "47", "48", "49"],
+  "version": 1
+}

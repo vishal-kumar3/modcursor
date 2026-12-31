@@ -31,7 +31,7 @@
   {"id": "command-not-found", "title": "Unknown shell command to hiss", "nodes": ["shell-hooks", "cli", "ipc", "overlay", "core"],
     "steps": [
       {"from": "ext.shell", "to": "shell-hooks", "text": "command-not-found handler", "cite": "hook.bash"},
-      {"from": "shell-hooks", "to": "cli", "text": "catcursor react command-not-found &", "cite": "hook.bash"},
+      {"from": "shell-hooks", "to": "cli", "text": "modcursor react command-not-found &", "cite": "hook.bash"},
       {"from": "ipc.client", "to": "ipc.server", "text": "'react command-not-found'", "cite": "ipc.client_send"},
       {"from": "ipc.server", "to": "overlay.events", "text": "IpcRequest over channel", "cite": "ipc.serve"},
       {"from": "overlay.events", "to": "ipc.protocol", "text": "parse_line -> React", "cite": "ipc.parse_line"},
