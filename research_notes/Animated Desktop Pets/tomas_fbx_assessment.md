@@ -50,7 +50,7 @@ mesh and rig data, not a render, so the 2D-output exception does not help.
 
 This is not legal advice. The owner must confirm the source licence before any distribution.
 
-## 3. Usability for catcursor
+## 3. Usability for modcursor
 
 **Verified (from the earlier Blender inspection and the byte scan):**
 - No armature object, no skin weights (`body_geo` has no vertex groups), no shape keys
@@ -66,7 +66,7 @@ This is not legal advice. The owner must confirm the source licence before any d
   file.
 - No textures: the model would render with a flat material. Texture data would have to come
   from the original source or be re-authored.
-- The pipeline (per `crates/catcursor/src/model/asset.rs`) accepts only binary GLB with
+- The pipeline (per `crates/modcursor/src/model/asset.rs`) accepts only binary GLB with
   node-transform clips. No skinning or morphs. So even with weights, this FBX cannot run
   as-is.
 

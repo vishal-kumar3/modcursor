@@ -5,8 +5,8 @@ Plan reviewed 2026-12-27. Everything under "Deferred" is still discussion, not a
 
 ## Approach
 
-Add an **opt-in** 3D renderer, `catcursor --model voxel-chicken`, that returns the same
-`tiny_skia::Pixmap` that `catcursor_core::render` returns. Everything around it stays as it is.
+Add an **opt-in** 3D renderer, `modcursor --model voxel-chicken`, that returns the same
+`tiny_skia::Pixmap` that `modcursor_core::render` returns. Everything around it stays as it is.
 
 ```text
 Platform input -> CatBrain -> Frame { x, y, state, pose }          (unchanged)
@@ -95,7 +95,7 @@ A missing entry, a cycle, or a clip name absent from the GLB is a startup error.
 | `volume`, `load`, `drag` | `Volume`, `Load`, `Drag` | direct (`react volume`, `react load`, left-button drag) |
 | `wake`, `roll`, `stretch`, `meow`, `hiss`, `confuse` | `Idle` plus procedural node motion | fallback |
 
-- `flap` is a manifest alias, not a brain state. `catcursor react flap` still meows, as any
+- `flap` is a manifest alias, not a brain state. `modcursor react flap` still meows, as any
   unknown name does today.
 - These are declared mappings in the data, not error recovery. Log the fallback states once at
   startup.
@@ -120,10 +120,10 @@ M1 obligations:
 
 - Ship `LICENSE.txt` and the package `README.md` next to the GLB in the `.deb`.
 - Append the credit, license URL `https://creativecommons.org/licenses/by/4.0/`, and a
-  modification note to `/usr/share/doc/catcursor/copyright`, and add them to README "Credits".
+  modification note to `/usr/share/doc/modcursor/copyright`, and add them to README "Credits".
 - The README Credits sentence saying all art in the repository is original must be corrected.
 - State that the repository's MIT license does not cover `assets/models/voxel-chicken/`.
-- State that Catcursor renders the model with its own lighting and camera and does not alter the
+- State that Modcursor renders the model with its own lighting and camera and does not alter the
   file. If the GLB is ever edited, say so in `LICENSE.txt`.
 
 Not verifiable from the repository (owner to confirm before publishing a release):
@@ -138,7 +138,7 @@ Not verifiable from the repository (owner to confirm before publishing a release
 
 ## Dependency decision
 
-Add to `[target.'cfg(target_os = "linux")'.dependencies]` in `crates/catcursor/Cargo.toml`:
+Add to `[target.'cfg(target_os = "linux")'.dependencies]` in `crates/modcursor/Cargo.toml`:
 
 ```toml
 wgpu = { version = "31", default-features = false, features = ["std", "vulkan", "gles", "wgsl"] }
@@ -168,7 +168,7 @@ bytemuck = { version = "1", features = ["derive"] }
 | Three.js / webview / external render process | Second runtime, new IPC, new crash and cursor cases |
 | Blender pre-rendered sprite sheets | Loses live animation and the model-loading path this milestone exists to prove |
 | Rendering inside the GNOME extensions | Two JS renderers and a D-Bus redesign |
-| GPU code or file loading in `catcursor-core` | Breaks the no-I/O rule |
+| GPU code or file loading in `modcursor-core` | Breaks the no-I/O rule |
 | `Renderer` trait, plugin system, scene graph, ECS | Two renderers need one `enum` |
 | Skinning, morph targets, CUBICSPLINE now | No asset needs them; untestable |
 | Editing the GLB or adding clips for missing states | Changes a licensed asset; not needed to prove the pipeline |
@@ -179,15 +179,15 @@ bytemuck = { version = "1", features = ["derive"] }
 
 | Path | Change |
 | --- | --- |
-| `crates/catcursor-core/src/brain.rs` | Add `State::ALL` only |
-| `crates/catcursor/Cargo.toml`, `Cargo.lock` | Dependencies above |
-| `crates/catcursor/src/main.rs` | `#[cfg(target_os = "linux")] mod model;` |
-| `crates/catcursor/src/model/mod.rs` | create: `ModelRenderer`, playback clock, models directory |
-| `crates/catcursor/src/model/asset.rs` | create: manifest, GLB validation, mapping (no GPU) |
-| `crates/catcursor/src/model/anim.rs` | create: sampling, cross-fade, world matrices (no GPU) |
-| `crates/catcursor/src/model/gpu.rs`, `shader.wgsl` | create: offscreen pipeline and readback |
-| `crates/catcursor/src/cli.rs` | `--model <id>`, `RunOpts.model` |
-| `crates/catcursor/src/overlay.rs` | Renderer selection, early init, error shutdown |
+| `crates/modcursor-core/src/brain.rs` | Add `State::ALL` only |
+| `crates/modcursor/Cargo.toml`, `Cargo.lock` | Dependencies above |
+| `crates/modcursor/src/main.rs` | `#[cfg(target_os = "linux")] mod model;` |
+| `crates/modcursor/src/model/mod.rs` | create: `ModelRenderer`, playback clock, models directory |
+| `crates/modcursor/src/model/asset.rs` | create: manifest, GLB validation, mapping (no GPU) |
+| `crates/modcursor/src/model/anim.rs` | create: sampling, cross-fade, world matrices (no GPU) |
+| `crates/modcursor/src/model/gpu.rs`, `shader.wgsl` | create: offscreen pipeline and readback |
+| `crates/modcursor/src/cli.rs` | `--model <id>`, `RunOpts.model` |
+| `crates/modcursor/src/overlay.rs` | Renderer selection, early init, error shutdown |
 | `packaging/build-deb.sh`, `install.sh` | Install the package; attribution; `Recommends` |
 | `tests/e2e/x11.sh`, `run.sh`, `gnome.sh`, `gnome_inside.sh` | 3D passes |
 | `tests/e2e/model_errors.sh` | create: failure-path checks |
@@ -208,7 +208,7 @@ Record `git status`, release binary size (6,355,584 bytes in the existing `targe
 confirm), `.deb` size, and a passing `cargo test --locked` and `./tests/e2e/run.sh`. Keep the
 user's uncommitted edits to `PLAN.md`, `README.md`, `REPO_MAP.md`, `assets/`, and `planning/`.
 
-### 1. Dependency spike — `crates/catcursor/Cargo.toml`, `src/model/gpu.rs`
+### 1. Dependency spike — `crates/modcursor/Cargo.toml`, `src/model/gpu.rs`
 
 Add the dependencies. Create the headless device and read back one cleared texture, as an
 `#[ignore]` test. Confirm the exact wgpu 31 descriptor, `PollType`, error-scope, and
@@ -218,7 +218,7 @@ device-lost signatures against the resolved crate source.
 (`VK_ICD_FILENAMES` pointing to the lvp ICD); release binary under 20 MB. If any fails, stop
 and take the CPU-rasterizer question back to the user.
 
-### 2. State list — `crates/catcursor-core/src/brain.rs`
+### 2. State list — `crates/modcursor-core/src/brain.rs`
 
 ```rust
 impl State {
@@ -230,7 +230,7 @@ impl State {
 }
 ```
 
-### 3. Loader — `crates/catcursor/src/model/asset.rs`
+### 3. Loader — `crates/modcursor/src/model/asset.rs`
 
 ```rust
 #[derive(serde::Deserialize)]
@@ -283,7 +283,7 @@ Validate, with the file path in every error:
 
 **Gate 2:** unit tests for steps 2–3 pass.
 
-### 4. Animation — `crates/catcursor/src/model/anim.rs`
+### 4. Animation — `crates/modcursor/src/model/anim.rs`
 
 ```rust
 pub fn sample(model: &Model, clip: usize, time: f32) -> Vec<Trs>;   // loops; rest pose for untargeted nodes; slerp rotations
@@ -305,8 +305,8 @@ impl ModelRenderer {
 }
 ```
 
-- `id` must match `[a-z0-9-]+`. Models directory: `$CATCURSOR_MODELS_DIR` if set (only that);
-  otherwise `<exe dir>/../share/catcursor/models`. The not-found error names the path and the
+- `id` must match `[a-z0-9-]+`. Models directory: `$MODCURSOR_MODELS_DIR` if set (only that);
+  otherwise `<exe dir>/../share/modcursor/models`. The not-found error names the path and the
   variable.
 - Clock: clamp `dt` to 0.1; restart time only when the **clip** changes (so `sit` -> `sleep`
   keeps idling and `walk` -> `run` keeps phase); cross-fade from the last drawn pose over 0.18 s.
@@ -352,7 +352,7 @@ impl ModelRenderer {
 **Gate 3:** ignored GPU tests pass, and a person or agent has looked at rendered PNGs of every
 clip facing both ways. Colours must match the palette, and nothing may be clipped.
 
-### 6. CLI — `crates/catcursor/src/cli.rs`
+### 6. CLI — `crates/modcursor/src/cli.rs`
 
 ```rust
 /// Draw a 3D model instead of the 2D cat, e.g. voxel-chicken
@@ -362,7 +362,7 @@ pub model: Option<String>,
 
 Add `pub model: Option<String>` to `RunOpts` and copy it in `run_opts`.
 
-### 7. Wiring — `crates/catcursor/src/overlay.rs`
+### 7. Wiring — `crates/modcursor/src/overlay.rs`
 
 ```rust
 enum CatRenderer {
@@ -387,11 +387,11 @@ impl CatRenderer {
 
 ### 8. Packaging — `packaging/build-deb.sh`, `install.sh`
 
-Copy `assets/models/voxel-chicken` to `share/catcursor/models/voxel-chicken` (`/usr` in the
+Copy `assets/models/voxel-chicken` to `share/modcursor/models/voxel-chicken` (`/usr` in the
 `.deb`, `$PREFIX` in `install.sh`), append the attribution to the `.deb` copyright file, and add
 `Recommends`.
 
-**Gate 4:** installed package runs `--model voxel-chicken` without `CATCURSOR_MODELS_DIR`.
+**Gate 4:** installed package runs `--model voxel-chicken` without `MODCURSOR_MODELS_DIR`.
 
 ### 9. Runtime tests — `tests/e2e/`
 
@@ -402,7 +402,7 @@ Copy `assets/models/voxel-chicken` to `share/catcursor/models/voxel-chicken` (`/
   `MODEL=voxel-chicken` and `OUT=/tmp/e2e/3d`; then run `model_errors.sh`.
 - `model_errors.sh`: for each of unknown id, `../x` id, missing models directory, truncated GLB,
   missing clip, missing license, and no usable GPU: nonzero exit, a message naming the cause,
-  no `catcursor` window, no socket, pointer visible with `--replace-cursor`. Simulate no GPU
+  no `modcursor` window, no socket, pointer visible with `--replace-cursor`. Simulate no GPU
   with `VK_ICD_FILENAMES` and `__EGL_VENDOR_LIBRARY_FILENAMES` set to a nonexistent path, and
   confirm that this really yields no adapter.
 - `gnome.sh` / `gnome_inside.sh`: add the Vulkan packages; run 43, 46, 48 once in 2D and once
@@ -429,7 +429,7 @@ and `./packaging/build-deb.sh`.
 | Integration, GPU (`#[ignore]`) | `model/mod.rs` | Via `CatBrain::tick` frames: alpha only 0/255; non-empty; no opaque border pixel across all states, spin angles, scales 0.5 and 3.0; `Walk` pixels change over time; left differs from right; after `device.destroy()`, `render` returns `Err` |
 | Runtime | `tests/e2e/` | Step 9 |
 
-Run GPU tests with `cargo test --locked -p catcursor -- --ignored`, once on hardware and once on
+Run GPU tests with `cargo test --locked -p modcursor -- --ignored`, once on hardware and once on
 lavapipe.
 
 ## Behaviour and fallback matrix
@@ -487,7 +487,7 @@ blended animations, runtime selection, and full end-user control over model and 
 
 ### Later milestones
 
-- **B, catalog:** multiple packages; discovery; `catcursor models`, `catcursor model <id>`;
+- **B, catalog:** multiple packages; discovery; `modcursor models`, `modcursor model <id>`;
   `model <id>` IPC; tray selection and previews.
 - **C, animation control:** list, preview, and seek clips; loop, speed, blend, start/end;
   state remapping; random variants; disabling animations or effects; versioned user

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Modcursor
+Comment=Customizable animated cursor that follows the pointer
+Exec=modcursor run
+Icon=modcursor
+Terminal=false
+Categories=Utility;
+StartupNotify=false
+Actions=settings;
+
+[Desktop Action settings]
+Name=Settings
+Exec=modcursor settings

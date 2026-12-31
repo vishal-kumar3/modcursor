@@ -4,9 +4,9 @@
 # Screenshots and logs are copied to dist/e2e/.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-IMAGE=catcursor-e2e
-NAME=catcursor-e2e-$$
-DEB=$(ls "$ROOT"/dist/catcursor_*.deb | tail -1)
+IMAGE=modcursor-e2e
+NAME=modcursor-e2e-$$
+DEB=$(ls "$ROOT"/dist/modcursor_*.deb | tail -1)
 
 docker build -q -t "$IMAGE" - >/dev/null <<'EOF'
 FROM debian:bookworm-slim
@@ -18,9 +18,9 @@ EOF
 
 trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT
 docker run -d --name "$NAME" "$IMAGE" sleep 900 >/dev/null
-docker cp "$DEB" "$NAME:/tmp/catcursor.deb"
+docker cp "$DEB" "$NAME:/tmp/modcursor.deb"
 docker cp "$ROOT/tests/e2e/." "$NAME:/tmp/e2e-scripts"
-docker exec "$NAME" sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends /tmp/catcursor.deb >/dev/null'
+docker exec "$NAME" sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends /tmp/modcursor.deb >/dev/null'
 
 rc=0
 docker exec "$NAME" bash /tmp/e2e-scripts/x11.sh || rc=1

@@ -6,7 +6,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gtk
 
 
-window = Gtk.Window(title="catcursor-wayland-input-probe")
+window = Gtk.Window(title="modcursor-wayland-input-probe")
 window.set_default_size(700, 500)
 window.fullscreen()
 window.add_events(

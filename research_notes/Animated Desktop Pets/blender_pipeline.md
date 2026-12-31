@@ -1,4 +1,4 @@
-# Blender 5.3.1 headless pipeline for catcursor rigs
+# Blender 5.3.1 headless pipeline for modcursor rigs
 
 Status key: **[V]** verified by running it here, **[U]** unverified.
 
@@ -146,7 +146,7 @@ Note: a camera and sun light had to be created in the script. Nothing was framed
 - [U] Automatic skin weights for a mesh that has none (`ARMATURE_AUTO`). Needed for the TOMAS FBX, which has no weights.
 - [U] Rigify-generated rig exported to GLB (the rig is about 760 bones, far too many for the runtime loader, so probably not the target).
 - [U] Sprite sheet assembly.
-- [U] Whether the catcursor runtime loader (node TRS animation, no skinning) can play a GLB with a skin. The loader must support skins before the output of this pipeline is usable.
+- [U] Whether the modcursor runtime loader (node TRS animation, no skinning) can play a GLB with a skin. The loader must support skins before the output of this pipeline is usable.
 
 ## Repro scripts
 

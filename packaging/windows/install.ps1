@@ -1,13 +1,13 @@
-# Per-user install of catcursor. Run from the unpacked zip; no administrator rights needed.
+# Per-user install of modcursor. Run from the unpacked zip; no administrator rights needed.
 #   powershell -ExecutionPolicy Bypass -File install.ps1
 # Keep this file ASCII: 5.1 reads files without a BOM in the ANSI code page.
 $ErrorActionPreference = 'Stop'
 
 $source = $PSScriptRoot
-$target = Join-Path $env:LOCALAPPDATA 'Programs\catcursor'
-$exe = Join-Path $target 'catcursor.exe'
+$target = Join-Path $env:LOCALAPPDATA 'Programs\modcursor'
+$exe = Join-Path $target 'modcursor.exe'
 
-foreach ($required in 'catcursor.exe', 'catcursor-guard.exe', 'models', 'shell\catcursor.ps1', 'uninstall.ps1') {
+foreach ($required in 'modcursor.exe', 'modcursor-guard.exe', 'models', 'shell\modcursor.ps1', 'uninstall.ps1') {
     if (-not (Test-Path -LiteralPath (Join-Path $source $required))) {
         throw "$required is missing next to install.ps1; unpack the whole zip first."
     }
@@ -23,17 +23,17 @@ if (Test-Path -LiteralPath $exe) {
     & $exe quit 2>&1 | Out-Null
     $ErrorActionPreference = 'Stop'
     $mine = { Get-Process -Name $args[0] -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$target\", [StringComparison]::OrdinalIgnoreCase) } }
-    for ($i = 0; $i -lt 20 -and (& $mine 'catcursor'); $i++) { Start-Sleep -Milliseconds 250 }
+    for ($i = 0; $i -lt 20 -and (& $mine 'modcursor'); $i++) { Start-Sleep -Milliseconds 250 }
     # The settings window, or an overlay that did not answer. The guard restores the pointer.
-    & $mine 'catcursor' | Stop-Process -Force
-    for ($i = 0; $i -lt 20 -and (& $mine 'catcursor-guard'); $i++) { Start-Sleep -Milliseconds 250 }
-    if (& $mine 'catcursor-guard') {
-        throw 'catcursor-guard.exe is still running. Wait a moment and run install.ps1 again.'
+    & $mine 'modcursor' | Stop-Process -Force
+    for ($i = 0; $i -lt 20 -and (& $mine 'modcursor-guard'); $i++) { Start-Sleep -Milliseconds 250 }
+    if (& $mine 'modcursor-guard') {
+        throw 'modcursor-guard.exe is still running. Wait a moment and run install.ps1 again.'
     }
 }
 
 New-Item -ItemType Directory -Force -Path $target, (Join-Path $target 'shell'), (Join-Path $target 'models') | Out-Null
-foreach ($file in 'catcursor.exe', 'catcursor-guard.exe', 'uninstall.ps1', 'LICENSE', 'shell\catcursor.ps1') {
+foreach ($file in 'modcursor.exe', 'modcursor-guard.exe', 'uninstall.ps1', 'LICENSE', 'shell\modcursor.ps1') {
     $from = Join-Path $source $file
     if (Test-Path -LiteralPath $from) {
         Copy-Item -LiteralPath $from -Destination (Join-Path $target $file) -Force
@@ -49,7 +49,7 @@ Get-ChildItem -LiteralPath $target -Recurse -File | Unblock-File
 
 $menu = [Environment]::GetFolderPath('Programs')
 $shell = New-Object -ComObject WScript.Shell
-foreach ($entry in @(@('catcursor', 'run'), @('catcursor settings', 'settings'))) {
+foreach ($entry in @(@('modcursor', 'run'), @('modcursor settings', 'settings'))) {
     $link = $shell.CreateShortcut((Join-Path $menu "$($entry[0]).lnk"))
     $link.TargetPath = $exe
     $link.Arguments = $entry[1]
@@ -68,11 +68,11 @@ if (-not ($entries | Where-Object { $_.TrimEnd('\') -eq $target })) {
     if ($path) { $kind = $key.GetValueKind('Path') }
     $key.SetValue('Path', (($entries + $target) -join ';'), $kind)
     # Deleting a variable that does not exist still tells running programs to reload.
-    [Environment]::SetEnvironmentVariable('CATCURSOR_PATH_CHANGED', $null, 'User')
+    [Environment]::SetEnvironmentVariable('MODCURSOR_PATH_CHANGED', $null, 'User')
 }
 $key.Close()
 
 Write-Host "Installed to $target"
-Write-Host 'Start "catcursor" from the Start menu, or open a new terminal and run: catcursor'
-Write-Host 'Terminal reactions: catcursor hooks install'
-Write-Host 'Start at login:     catcursor autostart enable'
+Write-Host 'Start "modcursor" from the Start menu, or open a new terminal and run: modcursor'
+Write-Host 'Terminal reactions: modcursor hooks install'
+Write-Host 'Start at login:     modcursor autostart enable'

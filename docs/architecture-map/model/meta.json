@@ -1,6 +1,6 @@
 {
-  "title": "catcursor architecture map",
-  "summary": "A desktop cat that follows the pointer: a Rust workspace plus GNOME Shell extensions. Linux only; Windows is a stub.",
+  "title": "Modcursor architecture map",
+  "summary": "A customizable animated cursor that follows the pointer: a Rust workspace plus GNOME Shell extensions. Linux first, with experimental Windows support.",
   "kinds": {
     "component": "Code in this repository",
     "extension": "GNOME Shell extension (runs inside GNOME Shell)",
@@ -20,8 +20,8 @@
     "build": "Build or install time"
   },
   "boundaries": {
-    "daemon": "catcursor daemon process",
-    "client": "Short-lived catcursor CLI process",
+    "daemon": "Modcursor daemon process",
+    "client": "Short-lived Modcursor CLI process",
     "shell": "User's interactive shell",
     "gnome-shell": "GNOME Shell process",
     "external": "Other processes, services and devices",
@@ -38,9 +38,9 @@
     "Runtime tests under tests/e2e were cited as evidence but not executed for this documentation change."
   ],
   "coverage": [
-    "crates/catcursor-core/src",
-    "crates/catcursor-core/examples",
-    "crates/catcursor/src",
+    "crates/modcursor-core/src",
+    "crates/modcursor-core/examples",
+    "crates/modcursor/src",
     "gnome",
     "share/shell",
     "share/applications",

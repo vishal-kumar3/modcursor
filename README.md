@@ -1,8 +1,8 @@
-# catcursor
+# Modcursor
 
-A native desktop cat that follows the pointer. The default 2D cat, its animation, and sounds are original, inspired by the personality of bitan_builds' Cat cursor. This project does not use that project's assets, name, or code.
+A customizable animated cursor overlay that follows the pointer, with support for different 2D and 3D models. The included 2D cat, its animation, and sounds are original, inspired by the personality of bitan_builds' Cat cursor. This project does not use that project's assets, name, or code.
 
-The Rust core is the only brain. X11 draws with a winit overlay and [Windows](#windows-experimental) with a layered window. **GNOME Wayland is first-class**: a GNOME Shell extension draws the cat in the shell chrome and reports `global.get_pointer()`, because normal Wayland clients cannot read the global pointer or stay click-through over every window.
+The Rust core is the only brain. X11 draws with a winit overlay and [Windows](#windows-experimental) with a layered window. **GNOME Wayland is first-class**: a GNOME Shell extension draws the selected model in the shell chrome and reports `global.get_pointer()`, because normal Wayland clients cannot read the global pointer or stay click-through over every window.
 
 ## What it does
 
@@ -17,17 +17,17 @@ The Rust core is the only brain. X11 draws with a winit overlay and [Windows](#w
 - Optional hide-the-real-pointer mode
 - [Settings window](#settings-window) and [config file](#configuration), both applied live
 - Tray icon where StatusNotifier works, plus CLI flags
-- `catcursor react <event>` control socket for shell hooks and other tools
+- `modcursor react <event>` control socket for shell hooks and other tools
 
 ## Optional 3D model (Milestone 1)
 
 The 2D cat remains the default. Opt in to the bundled voxel chicken with:
 
 ```sh
-catcursor --model voxel-chicken
+modcursor --model voxel-chicken
 ```
 
-A skinned fox is also bundled (`catcursor --model fox`).
+A skinned fox is also bundled (`modcursor --model fox`).
 
 The 3D pet faces the pointer and trails behind it, along the way the pointer came, leaving a gap.
 Small pointer moves only turn it, and it tries another side of the pointer to stay on screen. A left
@@ -42,11 +42,11 @@ and shrinking are [configurable](#configuration).
 
 The model renders offscreen through wgpu and uses the same overlay as the 2D cat. A usable
 Vulkan, GL or (Windows) DirectX 12 adapter is required; software rendering such as Mesa
-lavapipe is supported. If model loading or GPU initialization fails, catcursor exits with an
+lavapipe is supported. If model loading or GPU initialization fails, modcursor exits with an
 error instead of silently drawing the 2D cat. Omit `--model` to run the 2D renderer.
 
-The package installs the models in `/usr/share/catcursor/models/`. Set
-`CATCURSOR_MODELS_DIR` to use a different models directory; when set, only that directory is
+The package installs the models in `/usr/share/modcursor/models/`. Set
+`MODCURSOR_MODELS_DIR` to use a different models directory; when set, only that directory is
 searched. Every state has its own motion, and the model adds small 2D effects:
 
 | State | What you see |
@@ -75,24 +75,24 @@ Build the zip on Linux (needs `cargo-zigbuild` with zig, or `gcc-mingw-w64-x86-6
 `x86_64-pc-windows-gnu` Rust target):
 
 ```sh
-./packaging/windows/build-zip.sh   # dist/catcursor_<version>_windows_x86_64.zip
+./packaging/windows/build-zip.sh   # dist/modcursor_<version>_windows_x86_64.zip
 ```
 
 Unzip it on Windows, then install for the current user and start it:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File install.ps1
-catcursor                   # in a new terminal, or use the Start menu
-catcursor hooks install     # PowerShell reactions
-catcursor autostart enable
+modcursor                   # in a new terminal, or use the Start menu
+modcursor hooks install     # PowerShell reactions
+modcursor autostart enable
 ```
 
 `uninstall.ps1` removes it and keeps your settings. The config file is
-`%APPDATA%\catcursor\config.toml`; warnings from a run without a console go to
-`%LOCALAPPDATA%\catcursor\catcursor.log`. The tray menu has the same entries as on Linux.
+`%APPDATA%\modcursor\config.toml`; warnings from a run without a console go to
+`%LOCALAPPDATA%\modcursor\modcursor.log`. The tray menu has the same entries as on Linux.
 
-With the pointer hidden, `catcursor-guard.exe` watches the cat and restores the pointer even if
-it is killed. Killing both at once leaves the pointer hidden until catcursor next starts or you
+With the pointer hidden, `modcursor-guard.exe` watches the cat and restores the pointer even if
+it is killed. Killing both at once leaves the pointer hidden until modcursor next starts or you
 sign out. Typing reactions read only that a key event happened, never which key.
 
 ## Debian 12 (bookworm) — one command
@@ -101,7 +101,7 @@ Binary `.deb` (needs glibc 2.34 or newer), built by `./packaging/build-deb.sh`:
 
 ```sh
 (cd dist && sha256sum -c SHA256SUMS)
-sudo apt install ./dist/catcursor_0.1.0_amd64.deb
+sudo apt install ./dist/modcursor_0.1.0_amd64.deb
 ```
 
 Volume reactions need `pactl` (`pulseaudio-utils`), which `apt` installs as a recommended package.
@@ -131,17 +131,17 @@ mkdir -p ~/.local/share/gnome-shell/extensions
 
 Run the command for your Shell version:
 
-- Shell 42–44: `cp -a /usr/share/catcursor/gnome/43/catcursor@desk ~/.local/share/gnome-shell/extensions/`
-- Shell 45+: `cp -a /usr/share/catcursor/gnome/45/catcursor@desk ~/.local/share/gnome-shell/extensions/`
+- Shell 42–44: `cp -a /usr/share/modcursor/gnome/43/modcursor@desk ~/.local/share/gnome-shell/extensions/`
+- Shell 45+: `cp -a /usr/share/modcursor/gnome/45/modcursor@desk ~/.local/share/gnome-shell/extensions/`
 
 Log out, log back in, then:
 
 ```sh
-gnome-extensions enable catcursor@desk
-catcursor
+gnome-extensions enable modcursor@desk
+modcursor
 ```
 
-After upgrading catcursor, copy the extension again and log out and in, so the Shell and the binary stay in step. This version needs the extension's new `GetScreen` method; with an older one catcursor warns that the extension is out of date. If it warns that, or reports a `GetPointer` D-Bus signature mismatch, the loaded extension is stale: reinstall catcursor if needed, copy the matching `gnome/43` or `gnome/45` extension as above, and log out and back in on Wayland.
+After upgrading modcursor, copy the extension again and log out and in, so the Shell and the binary stay in step. This version needs the extension's new `GetScreen` method; with an older one modcursor warns that the extension is out of date. If it warns that, or reports a `GetPointer` D-Bus signature mismatch, the loaded extension is stale: reinstall modcursor if needed, copy the matching `gnome/43` or `gnome/45` extension as above, and log out and back in on Wayland.
 
 ## Ubuntu / Debian (newer) and Arch
 
@@ -159,39 +159,39 @@ sudo pacman -S --needed base-devel alsa-lib libx11 libxcursor libxi libxrandr li
 cargo build --release && ./install.sh
 ```
 
-On GNOME Wayland, enable `catcursor@desk` and log out/in as above.
+On GNOME Wayland, enable `modcursor@desk` and log out/in as above.
 
 ## Usage
 
 ```sh
-catcursor                      # run
-catcursor --mute --scale 1.25
-catcursor --replace-cursor     # hide the system pointer
-catcursor --model voxel-chicken # opt into the bundled 3D model
-catcursor --model none         # 2D cat, whatever the config says
-catcursor --backend x11        # force X11 overlay
-catcursor --backend gnome      # force GNOME Shell extension path
+modcursor                      # run
+modcursor --mute --scale 1.25
+modcursor --replace-cursor     # hide the system pointer
+modcursor --model voxel-chicken # opt into the bundled 3D model
+modcursor --model none         # 2D cat, whatever the config says
+modcursor --backend x11        # force X11 overlay
+modcursor --backend gnome      # force GNOME Shell extension path
 
 # control a running cat
-catcursor status               # ok state=sit paused=false sound=true scale=1.00
-catcursor pause
-catcursor resume
-catcursor toggle
-catcursor quit
-catcursor sound on             # or: off, toggle
-catcursor scale 1.5            # 0.5 to 3.0
-catcursor react command-not-found
-catcursor react meow
-catcursor react nonzero-exit 2 # a command ended with exit code 2
+modcursor status               # ok state=sit paused=false sound=true scale=1.00
+modcursor pause
+modcursor resume
+modcursor toggle
+modcursor quit
+modcursor sound on             # or: off, toggle
+modcursor scale 1.5            # 0.5 to 3.0
+modcursor react command-not-found
+modcursor react meow
+modcursor react nonzero-exit 2 # a command ended with exit code 2
 
-catcursor settings             # the settings window
-catcursor config init          # write a commented config file
-catcursor config path          # where it is
-catcursor config check         # report mistakes in it
-catcursor hooks install        # terminal reactions for bash, zsh and fish
+modcursor settings             # the settings window
+modcursor config init          # write a commented config file
+modcursor config path          # where it is
+modcursor config check         # report mistakes in it
+modcursor hooks install        # terminal reactions for bash, zsh and fish
 
-catcursor autostart enable     # or: disable
-catcursor --version
+modcursor autostart enable     # or: disable
+modcursor --version
 ```
 
 Only one instance runs at a time; a second one exits with a message. Invalid `scale` or `sound` values are rejected. With `--replace-cursor`, the system pointer comes back while the cat is paused and when it quits.
@@ -200,21 +200,21 @@ Reaction names: `command-not-found`, `nonzero-exit`, `meow`, `volume`, `load`, `
 
 ### Typing reaction and privacy
 
-On the X11 backend the cat types along while keys are pressed anywhere. catcursor receives XInput2 raw key events and discards each one unread: it keeps only "a key was pressed", at most four times a second. It never records, logs, writes to disk or sends which key, what text, or how you type.
+On the X11 backend the cat types along while keys are pressed anywhere. modcursor receives XInput2 raw key events and discards each one unread: it keeps only "a key was pressed", at most four times a second. It never records, logs, writes to disk or sends which key, what text, or how you type.
 
 Under XWayland (KDE, wlroots, or `--backend x11`), only keys typed into X11 applications can be expected to register.
 
 #### GNOME Wayland: typing and wheel scroll
 
-The Shell extension cannot see keys or wheel events in other applications, so catcursor reads them from `/dev/input`. That needs membership of the `input` group:
+The Shell extension cannot see keys or wheel events in other applications, so modcursor reads them from `/dev/input`. That needs membership of the `input` group:
 
 ```sh
 sudo usermod -aG input $USER    # then log out and back in
 ```
 
-Without it, catcursor prints one warning and runs with these two reactions off. Be aware that the group grants **every program running as you** access to all input devices, including what you type, not only catcursor. Undo it with `sudo gpasswd -d $USER input`.
+Without it, modcursor prints one warning and runs with these two reactions off. Be aware that the group grants **every program running as you** access to all input devices, including what you type, not only modcursor. Undo it with `sudo gpasswd -d $USER input`.
 
-What catcursor itself does with that access:
+What modcursor itself does with that access:
 
 - Opens only keyboards (devices with the letter keys A to Z) and devices with a scroll wheel. Touchpads, touchscreens, tablets and other devices that report a position are never opened.
 - Uses only key presses and vertical wheel movement. A key code is checked only to exclude mouse buttons, then discarded. Which key, what text or what sequence you typed is never stored, logged, written or sent, and it never asks which keys are held down.
@@ -226,7 +226,7 @@ Idle CPU stays low: the overlay is a small window (or a small Shell actor), slee
 
 ## Settings window
 
-`catcursor settings`, "Settings…" in the tray menu, or the app menu entry's "Settings" action.
+`modcursor settings`, "Settings…" in the tray menu, or the app menu entry's "Settings" action.
 
 | Tab | What you can change |
 | --- | --- |
@@ -242,42 +242,42 @@ for an example). It is checked, then copied to `models/` beside the config file.
 
 ## Configuration
 
-The file is `$XDG_CONFIG_HOME/catcursor/config.toml` (`~/.config/catcursor/config.toml`), or the
-path in `CATCURSOR_CONFIG`. `catcursor config init` writes it with every setting commented (see
-[the template](crates/catcursor/src/config.toml)); it never overwrites a file. It covers the model,
+The file is `$XDG_CONFIG_HOME/modcursor/config.toml` (`~/.config/modcursor/config.toml`), or the
+path in `MODCURSOR_CONFIG`. `modcursor config init` writes it with every setting commented (see
+[the template](crates/modcursor/src/config.toml)); it never overwrites a file. It covers the model,
 scale, sound and volume, pointer hiding, which animation each event plays, custom events,
 durations, sounds, effects, following, facing, idle times, clicks, scrolling, shaking and ignored exit codes.
 
 Saved changes, including `model`, apply to the running cat. Command line flags
-win over the file. A file with mistakes stops catcursor at start; during a run it prints the error
+win over the file. A file with mistakes stops modcursor at start; during a run it prints the error
 and keeps the previous settings.
 
 ## Shell hooks (opt-in)
 
-`catcursor hooks install` sets them up for whichever of bash, zsh and fish are installed: it writes
-the hooks to `$XDG_DATA_HOME/catcursor/shell` (`~/.local/share/...`) and sources them from the
+`modcursor hooks install` sets them up for whichever of bash, zsh and fish are installed: it writes
+the hooks to `$XDG_DATA_HOME/modcursor/shell` (`~/.local/share/...`) and sources them from the
 shell's startup file, unless that already sources one. `sh` and `dash` have no hooks. Open a new
 terminal afterwards. To do it by hand, source a hook as below.
 
-These never slow the shell: they background `catcursor react` and ignore errors if the overlay is not running. They still print the normal `command not found` text and call any existing distro handler (Ubuntu `command-not-found`).
+These never slow the shell: they background `modcursor react` and ignore errors if the overlay is not running. They still print the normal `command not found` text and call any existing distro handler (Ubuntu `command-not-found`).
 
 ```sh
 # bash, in ~/.bashrc
-source /usr/share/catcursor/shell/catcursor.bash
-# or ~/.local/share/catcursor/shell/catcursor.bash
+source /usr/share/modcursor/shell/modcursor.bash
+# or ~/.local/share/modcursor/shell/modcursor.bash
 
 # zsh
-source /usr/share/catcursor/shell/catcursor.zsh
+source /usr/share/modcursor/shell/modcursor.zsh
 
 # fish
-source /usr/share/catcursor/shell/catcursor.fish
+source /usr/share/modcursor/shell/modcursor.fish
 ```
 
 Failing commands also react by default, except exit codes 127 (not found, which has its own
 reaction), 130 (Ctrl+C), 141 (broken pipe) and 148 (Ctrl+Z); change the list with
-`terminal.ignore_exit_codes`. `export CATCURSOR_HOOK_EXIT=0` reports unknown commands only.
+`terminal.ignore_exit_codes`. `export MODCURSOR_HOOK_EXIT=0` reports unknown commands only.
 
-On Windows, `catcursor hooks install` sets up Windows PowerShell and PowerShell 7 instead;
+On Windows, `modcursor hooks install` sets up Windows PowerShell and PowerShell 7 instead;
 Command Prompt has no hook.
 
 ## Session support
@@ -289,15 +289,15 @@ Command Prompt has no hook.
 | KDE Wayland | Best-effort via XWayland `XQueryPointer`. Native Wayland clients often cannot query the global pointer. If the cat stays stuck, use an X11 session or run with `DISPLAY` set and XWayland working |
 | wlroots (Sway, Hyprland) | Best-effort via XWayland. layer-shell is not required for the X11 overlay path. Some compositors restrict XWayland pointer queries |
 
-If GNOME Wayland starts without the extension, `catcursor` exits with a message telling you to enable it and log out/in.
+If GNOME Wayland starts without the extension, `modcursor` exits with a message telling you to enable it and log out/in.
 
 ## Autostart
 
 ```sh
-catcursor autostart enable
+modcursor autostart enable
 ```
 
-On GNOME Wayland the extension must already be enabled. The desktop file starts `catcursor run`.
+On GNOME Wayland the extension must already be enabled. The desktop file starts `modcursor run`.
 
 ## Development
 
@@ -337,7 +337,7 @@ licensed chicken model:
 > "Voxel Chicken" by vinish.dev (https://vinish.dev/free-3d-models/), licensed under
 > [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-Catcursor renders the bundled GLB with its own camera and lighting and does not alter the model
+Modcursor renders the bundled GLB with its own camera and lighting and does not alter the model
 file. See `assets/models/voxel-chicken/LICENSE.txt` and the package README for asset details.
 The model's source-page license grant and export provenance still need owner confirmation before
 publishing a release.

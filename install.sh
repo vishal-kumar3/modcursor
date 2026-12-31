@@ -4,7 +4,7 @@ set -eu
 
 PREFIX="${PREFIX:-$HOME/.local}"
 ROOT="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
-BIN_SRC="${BIN_SRC:-$ROOT/target/release/catcursor}"
+BIN_SRC="${BIN_SRC:-$ROOT/target/release/modcursor}"
 
 need_build=0
 if [ ! -x "$BIN_SRC" ]; then
@@ -16,29 +16,29 @@ if [ "$need_build" -eq 1 ]; then
     echo "cargo not found. Install Rust (https://rustup.rs) or use the .deb package." >&2
     exit 1
   fi
-  echo "Building catcursor..."
+  echo "Building modcursor..."
   (cd "$ROOT" && cargo build --release)
 fi
 
 install -d "$PREFIX/bin" \
   "$PREFIX/share/applications" \
   "$PREFIX/share/icons/hicolor/256x256/apps" \
-  "$PREFIX/share/catcursor/shell" \
-  "$PREFIX/share/catcursor/models" \
+  "$PREFIX/share/modcursor/shell" \
+  "$PREFIX/share/modcursor/models" \
   "$PREFIX/share/gnome-shell/extensions"
 
-install -m 755 "$BIN_SRC" "$PREFIX/bin/catcursor"
-install -m 644 "$ROOT/share/applications/catcursor.desktop" "$PREFIX/share/applications/catcursor.desktop"
-install -m 644 "$ROOT/share/icons/hicolor/256x256/apps/catcursor.png" "$PREFIX/share/icons/hicolor/256x256/apps/catcursor.png"
-install -m 644 "$ROOT/share/shell/catcursor.bash" "$PREFIX/share/catcursor/shell/catcursor.bash"
-install -m 644 "$ROOT/share/shell/catcursor.zsh" "$PREFIX/share/catcursor/shell/catcursor.zsh"
-install -m 644 "$ROOT/share/shell/catcursor.fish" "$PREFIX/share/catcursor/shell/catcursor.fish"
-cp -a "$ROOT/assets/models/voxel-chicken" "$ROOT/assets/models/fox" "$PREFIX/share/catcursor/models/"
+install -m 755 "$BIN_SRC" "$PREFIX/bin/modcursor"
+install -m 644 "$ROOT/share/applications/modcursor.desktop" "$PREFIX/share/applications/modcursor.desktop"
+install -m 644 "$ROOT/share/icons/hicolor/256x256/apps/modcursor.png" "$PREFIX/share/icons/hicolor/256x256/apps/modcursor.png"
+install -m 644 "$ROOT/share/shell/modcursor.bash" "$PREFIX/share/modcursor/shell/modcursor.bash"
+install -m 644 "$ROOT/share/shell/modcursor.zsh" "$PREFIX/share/modcursor/shell/modcursor.zsh"
+install -m 644 "$ROOT/share/shell/modcursor.fish" "$PREFIX/share/modcursor/shell/modcursor.fish"
+cp -a "$ROOT/assets/models/voxel-chicken" "$ROOT/assets/models/fox" "$PREFIX/share/modcursor/models/"
 
 install_ext() {
   src="$1"
   dest_base="$2"
-  uuid="catcursor@desk"
+  uuid="modcursor@desk"
   dest="$dest_base/$uuid"
   rm -rf "$dest"
   mkdir -p "$dest"
@@ -51,9 +51,9 @@ if command -v gnome-shell >/dev/null 2>&1; then
   SHELL_VER="$(gnome-shell --version | awk '{print $3}' | cut -d. -f1)"
 fi
 
-EXT_SRC="$ROOT/gnome/45/catcursor@desk"
+EXT_SRC="$ROOT/gnome/45/modcursor@desk"
 if [ -n "$SHELL_VER" ] && [ "$SHELL_VER" -lt 45 ]; then
-  EXT_SRC="$ROOT/gnome/43/catcursor@desk"
+  EXT_SRC="$ROOT/gnome/43/modcursor@desk"
 fi
 
 # System prefix: also drop the extension where GNOME looks globally.
@@ -64,14 +64,14 @@ else
 fi
 
 echo
-echo "Installed $PREFIX/bin/catcursor"
+echo "Installed $PREFIX/bin/modcursor"
 echo "Make sure $PREFIX/bin is on PATH."
 echo
 if [ -n "$SHELL_VER" ]; then
   echo "GNOME Shell $SHELL_VER detected."
   echo "Enable the overlay extension, then log out and back in on Wayland:"
-  echo "  gnome-extensions enable catcursor@desk"
+  echo "  gnome-extensions enable modcursor@desk"
   echo
 fi
-echo "Run: catcursor"
+echo "Run: modcursor"
 echo "Optional shell hook: see README.md"

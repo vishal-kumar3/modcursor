@@ -1,6 +1,6 @@
 # Architecture map
 
-An interactive HLD → module → implementation map of catcursor. It is a static page generated from
+An interactive HLD → module → implementation map of Modcursor. It is a static page generated from
 the JSON model in `model/` and the current source. It needs Node 20 or newer and no packages.
 
 ```sh
@@ -45,7 +45,7 @@ describing them is true: that is what re-reading before `accept` is for.
 
    | Changed | Re-read | Update |
    |---|---|---|
-   | `crates/catcursor-core/` | `brain.rs`, `draw.rs`, `sound.rs` | `core*` nodes |
+   | `crates/modcursor-core/` | `brain.rs`, `draw.rs`, `sound.rs` | `core*` nodes |
    | Frame loop or startup | `overlay.rs`, `main.rs` | `overlay*` nodes and edges, flows |
    | CLI or socket protocol | `cli.rs`, `ipc.rs` | `cli`, `ipc*` |
    | Backends or D-Bus | `platform/`, both `extension.js` | `platform*`, `gnome-ext*`, `gnome-dbus` edge |
@@ -73,7 +73,7 @@ Add an object to a `model/nodes-*.json` file:
 ```json
 {
   "id": "core.example", "name": "example", "kind": "component", "parent": "core",
-  "crate": "catcursor-core", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": false,
+  "crate": "modcursor-core", "boundary": "daemon", "platforms": ["linux"], "linuxOnly": false,
   "summary": {"text": "What it does.", "cite": "example.main"},
   "tests": []
 }
@@ -91,7 +91,7 @@ Add an object to a `model/nodes-*.json` file:
 Add an entry to `citations.json` and refer to its id:
 
 ```json
-"example.main": {"path": "crates/catcursor/src/example.rs", "symbol": "run()", "from": "pub fn run("}
+"example.main": {"path": "crates/modcursor/src/example.rs", "symbol": "run()", "from": "pub fn run("}
 ```
 
 | Field | Meaning |

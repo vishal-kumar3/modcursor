@@ -1,15 +1,15 @@
 # Architecture
 
-`catcursor` is a small always-on-top overlay. A shared core decides what the cat is doing. OS backends only answer platform questions: where is the pointer, did the volume change, hide the system cursor, talk to the tray.
+`modcursor` is a small always-on-top overlay. A shared core decides what the cat is doing. OS backends only answer platform questions: where is the pointer, did the volume change, hide the system cursor, talk to the tray.
 
 ## Layout
 
 ```
-crates/catcursor-core/     OS-free brain, poses, drawing, sound synthesis
-crates/catcursor/          binary: CLI, overlay loop, IPC, tray, audio out
+crates/modcursor-core/     OS-free brain, poses, drawing, sound synthesis
+crates/modcursor/          binary: CLI, overlay loop, IPC, tray, audio out
   src/model/               optional GLB loader, animation sampler, offscreen wgpu renderer
   src/platform/            trait + linux (X11, GNOME) + windows
-  src/settings_ui/         the egui settings window (`catcursor settings`)
+  src/settings_ui/         the egui settings window (`modcursor settings`)
 share/shell/               opt-in bash / zsh / fish hooks
 share/applications/        desktop entry
 ```
@@ -96,7 +96,7 @@ icon and autostart continue to use the 2D renderer.
 
 Sound playback is rodio. Volume watching shells out to `pactl subscribe`, which works for PulseAudio and PipeWire-Pulse without linking libpulse. Only a real change of the default sink's level or mute state counts, so the cat's own meow cannot retrigger it.
 
-IPC uses `interprocess` local sockets: a Unix socket on Linux, a named pipe on Windows. The `catcursor` CLI subcommands are the clients.
+IPC uses `interprocess` local sockets: a Unix socket on Linux, a named pipe on Windows. The `modcursor` CLI subcommands are the clients.
 
 X11 client libraries are loaded at run time by winit, so `ldd` does not list them. The `.deb` must declare them in `Depends` (see `packaging/build-deb.sh`).
 
@@ -109,8 +109,8 @@ Tunables are in `Settings` (`settings.rs`): the core defines and validates them,
 command line flags and unchanged run-time `scale`/`sound` choices. A changed `model` is loaded in
 place; if that fails the previous one stays.
 
-Models are searched in `CATCURSOR_MODELS_DIR` (exclusively, when set), else `models/` beside the
-config file (imports), `../share/catcursor/models` and `models/` beside the executable.
+Models are searched in `MODCURSOR_MODELS_DIR` (exclusively, when set), else `models/` beside the
+config file (imports), `../share/modcursor/models` and `models/` beside the executable.
 
 A shake (`shake.rs`) is at least `shake.reversals` direction changes within the window. From
 `shake.fast_speed` it is fast (`spin_fall`); otherwise it is slow (`purr_turn`) and waits
@@ -157,7 +157,7 @@ enters `drag` until release. These mappings and values are settings.
 
 ## Platform trait
 
-`crates/catcursor/src/platform/mod.rs` is the source of truth. In short: `poll` (pointer, buttons, scroll), `set_cursor_hidden`, `screen`, `present` and `hide_overlay` (backends that draw the overlay themselves: GNOME and Windows), `after_present` (window shaping), `uses_shell_overlay`, `take_volume_changed`, `take_typed` (default: never), `check_input` (input failures for the overlay's `Warnings`) and `info`.
+`crates/modcursor/src/platform/mod.rs` is the source of truth. In short: `poll` (pointer, buttons, scroll), `set_cursor_hidden`, `screen`, `present` and `hide_overlay` (backends that draw the overlay themselves: GNOME and Windows), `after_present` (window shaping), `uses_shell_overlay`, `take_volume_changed`, `take_typed` (default: never), `check_input` (input failures for the overlay's `Warnings`) and `info`.
 
 **Typing and privacy.** The X11 backend adds `XI_RawKeyPress` to its XInput2 selection. The listener
 thread matches the event type, discards the event without reading it, and sets one atomic flag.
@@ -183,14 +183,14 @@ Privacy guarantees:
 
 A scanner thread rescans every 2 s for hot-plugged devices, with one blocking reader thread per
 device. Without permission (the `input` group) a single warning names the fix and the cat runs on;
-catcursor never elevates privileges. Raw events are read with `std`, so no crate is needed and, unlike
+modcursor never elevates privileges. Raw events are read with `std`, so no crate is needed and, unlike
 the `evdev` crate, nothing resynchronises held-key state. One notch is 1.0, positive up; natural
 scrolling is not applied. The Shell also reports wheel events over its own chrome, so its scroll
 value is ignored for 100 ms after an evdev wheel event, and otherwise kept (it covers touchpads).
 
 Linux X11 uses `x11rb`: `QueryPointer`, XI2 raw button and smooth-scroll valuator events (with wheel-button scroll fallback), XFixes hide/show cursor. Button presses are latched until the brain polls them so taps shorter than one frame are not lost. RandR is unnecessary because root coordinates already span the X screen.
 
-**GNOME Wayland is first-class.** A normal client cannot read the global pointer or keep a click-through always-on-top window over the shell. The GNOME backend therefore talks D-Bus to a Shell extension (`org.catcursor.Gnome`: `Ping`, `GetPointer`, `GetScreen`, `Present`, `Hide`, `SetCursorHidden`). The extension:
+**GNOME Wayland is first-class.** A normal client cannot read the global pointer or keep a click-through always-on-top window over the shell. The GNOME backend therefore talks D-Bus to a Shell extension (`org.modcursor.Gnome`: `Ping`, `GetPointer`, `GetScreen`, `Present`, `Hide`, `SetCursorHidden`). The extension:
 
 - reads `global.get_pointer()` (Shell 43) or `global.display.get_pointer()`
 - samples global pointer position and held-button masks; an 8 ms timer latches observed button rises, while captured Shell-stage events also latch presses and scroll
@@ -208,7 +208,7 @@ Other Wayland compositors: there is no portable global pointer protocol. The bac
 `GetCursorPos`, and buttons, wheel and typing through Raw Input. For keyboards only the raw input
 header is read, so no key code is seen. A thread polls the default output's level and mute. The
 cursor is hidden by replacing the system cursors, which outlives the process, so before hiding it
-starts `catcursor-guard.exe`, which waits for catcursor to end and reloads the cursors. If the guard
+starts `modcursor-guard.exe`, which waits for modcursor to end and reloads the cursors. If the guard
 cannot start, or cursors cannot be reloaded, the pointer is never hidden. The tray
 (`Shell_NotifyIcon`), autostart (`HKCU` Run key) and PowerShell hooks live beside their Linux
 counterparts.
@@ -221,7 +221,7 @@ Flags: no decorations, override-redirect, `WindowLevel::AlwaysOnTop`, tooltip wi
 
 ## Control channel
 
-Socket path: `$XDG_RUNTIME_DIR/catcursor.sock` on Linux (`/tmp/catcursor-<uid>.sock` without it) or `\\.\pipe\catcursor-<user>` on Windows. A second instance finds the socket answering and exits; a socket nobody answers is replaced.
+Socket path: `$XDG_RUNTIME_DIR/modcursor.sock` on Linux (`/tmp/modcursor-<uid>.sock` without it) or `\\.\pipe\modcursor-<user>` on Windows. A second instance finds the socket answering and exits; a socket nobody answers is replaced.
 
 Line protocol, one command per connection:
 
@@ -241,11 +241,11 @@ quit
 
 Replies are `ok`, `ok state=… paused=… sound=… scale=…` for `status`, or `error <reason>`. The CLI exits nonzero on `error`.
 
-`catcursor react …` never blocks the shell: hooks background it and discard errors if the overlay is not running. `catcursor hooks install` (`hooks.rs`) writes the hooks, embedded in the binary, and sources them from the bash, zsh and fish startup files. `catcursor config` and `hooks` do not use the socket.
+`modcursor react …` never blocks the shell: hooks background it and discard errors if the overlay is not running. `modcursor hooks install` (`hooks.rs`) writes the hooks, embedded in the binary, and sources them from the bash, zsh and fish startup files. `modcursor config` and `hooks` do not use the socket.
 
 ## Settings window
 
-`catcursor settings` (`settings_ui/`) is an egui window in its own process; the tray spawns it. It
+`modcursor settings` (`settings_ui/`) is an egui window in its own process; the tray spawns it. It
 shares no state with the overlay: it edits the config file with `toml_edit`, so comments survive and
 the overlay's live reload applies the change, and it uses the control socket for status, pause and
 test reactions. Previews render with the same `ModelRenderer` as the overlay, off the UI thread.

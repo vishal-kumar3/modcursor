@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pack Quaternius' Fox.gltf into the catcursor model.glb.
+"""Pack Quaternius' Fox.gltf into the modcursor model.glb.
 
 Usage: python3 convert_fox.py path/to/Fox.gltf
 

@@ -12,7 +12,7 @@ export XDG_RUNTIME_DIR=/tmp/run HOME=/tmp/home XDG_CURRENT_DESKTOP=GNOME XDG_SES
 export LIBGL_ALWAYS_SOFTWARE=1
 mkdir -p -m 700 "$XDG_RUNTIME_DIR" "$HOME/.local/share/gnome-shell/extensions"
 [ "$VARIANT" = 43 ] && EXT_DIR=43 || EXT_DIR=45
-cp -a "/usr/share/catcursor/gnome/$EXT_DIR/catcursor@desk" "$HOME/.local/share/gnome-shell/extensions/"
+cp -a "/usr/share/modcursor/gnome/$EXT_DIR/modcursor@desk" "$HOME/.local/share/gnome-shell/extensions/"
 dbus-uuidgen --ensure
 dbus-daemon --system --fork
 # The Shell needs logind, which a container does not run.
@@ -26,7 +26,7 @@ bad()  { echo "FAIL  $1"; FAILS=$((FAILS + 1)); }
 check() { local name=$1; shift; if "$@" >/dev/null 2>&1; then ok "$name"; else bad "$name"; fi; }
 wait_for() { for _ in $(seq 100); do eval "$1" >/dev/null 2>&1 && return 0; sleep 0.2; done; return 1; }
 
-gsettings set org.gnome.shell enabled-extensions "['catcursor@desk']"
+gsettings set org.gnome.shell enabled-extensions "['modcursor@desk']"
 gsettings set org.gnome.shell welcome-dialog-last-shown-version 999
 # --unsafe-mode lets the checks inspect the Shell through Eval.
 gnome-shell --headless --unsafe-mode --virtual-monitor 1024x768 >"$OUT/shell.log" 2>&1 &
@@ -34,8 +34,8 @@ SHELL_PID=$!
 trap 'kill $SHELL_PID ${APP:-} ${WAYLAND_PID:-} ${XEV_PID:-} $DBUS_SESSION_BUS_PID 2>/dev/null' EXIT
 
 call() {
-  gdbus call --session --dest org.catcursor.Gnome --object-path /org/catcursor/Gnome \
-    --method "org.catcursor.Gnome.$1" "${@:2}"
+  gdbus call --session --dest org.modcursor.Gnome --object-path /org/modcursor/Gnome \
+    --method "org.modcursor.Gnome.$1" "${@:2}"
 }
 # Evaluate JavaScript inside the Shell and print the result.
 js() {
@@ -43,14 +43,14 @@ js() {
     --method org.gnome.Shell.Eval "$1" 2>/dev/null
 }
 if [ "$VARIANT" = 43 ]; then
-  obj='imports.ui.main.extensionManager.lookup("catcursor@desk").stateObj'
+  obj='imports.ui.main.extensionManager.lookup("modcursor@desk").stateObj'
 else
-  obj='Main.extensionManager.lookup("catcursor@desk").stateObj'
+  obj='Main.extensionManager.lookup("modcursor@desk").stateObj'
 fi
 says()    { js "$1" | grep -qF "(true, '$2')"; }
 visible() { says "Boolean($obj._actor && $obj._actor.visible)" "$1"; }
 hidden()  { says "Boolean($obj._hidden)" "$1"; }
-field()   { catcursor status 2>/dev/null | tr ' ' '\n' | sed -n "s/^$1=//p"; }
+field()   { modcursor status 2>/dev/null | tr ' ' '\n' | sed -n "s/^$1=//p"; }
 run_stale_extension_check() {
   dbus-run-session -- bash -c '
     set -eu
@@ -59,19 +59,19 @@ run_stale_extension_check() {
     service=$!
     trap "kill $service 2>/dev/null || true" EXIT
     for _ in $(seq 100); do
-      gdbus call --session --dest org.catcursor.Gnome --object-path /org/catcursor/Gnome \
-        --method org.catcursor.Gnome.Ping >/dev/null 2>&1 && break
+      gdbus call --session --dest org.modcursor.Gnome --object-path /org/modcursor/Gnome \
+        --method org.modcursor.Gnome.Ping >/dev/null 2>&1 && break
       sleep 0.1
     done
     set +e
-    output=$(catcursor --backend gnome --replace-cursor 2>&1)
+    output=$(modcursor --backend gnome --replace-cursor 2>&1)
     status=$?
     set -e
-    hidden=$(gdbus call --session --dest org.catcursor.Gnome --object-path /org/catcursor/Gnome \
-      --method org.catcursor.Gnome.GetCursorHidden)
+    hidden=$(gdbus call --session --dest org.modcursor.Gnome --object-path /org/modcursor/Gnome \
+      --method org.modcursor.Gnome.GetCursorHidden)
     printf "exit=%s\\n%s\\ncursor=%s\\n" "$status" "$output" "$hidden"
     [ "$status" -ne 0 ]
-    printf "%s" "$output" | grep -q "does not match this catcursor version"
+    printf "%s" "$output" | grep -q "does not match this modcursor version"
     printf "%s" "$output" | grep -q "log out and back in on Wayland"
     [ "$hidden" = "(false,)" ]
   ' >"$OUT/stale-extension.log" 2>&1
@@ -82,12 +82,12 @@ if [ -n "${MODEL:-}" ]; then MODEL_ARGS=(--model "$MODEL"); fi
 check "stale GNOME extension reports mismatch and restores pointer" run_stale_extension_check
 check "extension owns its D-Bus name" wait_for 'call Ping'
 if [ "$FAILS" -ne 0 ]; then
-  grep -iE -A8 'catcursor|JS ERROR' "$OUT/shell.log" | head -60
+  grep -iE -A8 'modcursor|JS ERROR' "$OUT/shell.log" | head -60
   exit 1
 fi
-catcursor --mute --replace-cursor "${MODEL_ARGS[@]}" >"$OUT/daemon.log" 2>&1 &
+modcursor --mute --replace-cursor "${MODEL_ARGS[@]}" >"$OUT/daemon.log" 2>&1 &
 APP=$!
-check "daemon connects with the gnome backend" wait_for 'catcursor status && grep -q "backend gnome" "$OUT/daemon.log"'
+check "daemon connects with the gnome backend" wait_for 'modcursor status && grep -q "backend gnome" "$OUT/daemon.log"'
 check "pointer is read through the Shell" call GetPointer
 check "cat actor is shown" wait_for 'visible true'
 check "cat frame reaches the screen" wait_for "says '$obj._actor.width > 0' true"
@@ -101,10 +101,10 @@ js "
   'ok'" >"$OUT/eval.log"
 sleep 2
 
-catcursor pause >/dev/null
+modcursor pause >/dev/null
 check "pause hides the cat" wait_for 'visible false'
 check "pause restores the pointer" wait_for 'hidden false'
-catcursor resume >/dev/null
+modcursor resume >/dev/null
 check "resume shows the cat" wait_for 'visible true'
 check "resume hides the pointer" wait_for 'hidden true'
 
@@ -181,12 +181,12 @@ sleep 0.2
 
 kill "$WAYLAND_PID" 2>/dev/null
 WAYLAND_PID=
-stdbuf -oL xev -name catcursor-input-probe -geometry 300x300+350+250 -event button \
+stdbuf -oL xev -name modcursor-input-probe -geometry 300x300+350+250 -event button \
   >"$OUT/input-client.log" 2>&1 &
 XEV_PID=$!
 check "Xwayland client window starts" wait_for \
-  "xdotool search --name '^catcursor-input-probe$' >/dev/null"
-xev_id=$(xdotool search --name '^catcursor-input-probe$' | head -1)
+  "xdotool search --name '^modcursor-input-probe$' >/dev/null"
+xev_id=$(xdotool search --name '^modcursor-input-probe$' | head -1)
 xdotool windowactivate --sync "$xev_id" || true
 js "$obj._probeDevice.notify_absolute_motion(imports.gi.GLib.get_monotonic_time(), 500, 400); 'moved'" >/dev/null
 sleep 0.3
@@ -221,25 +221,25 @@ printf 'wayland_focus=%s\nwayland_held=%s\nwayland_released=%s\nwayland_state=%s
   >>"$OUT/input-probe.log"
 kill "$XEV_PID" 2>/dev/null
 
-catcursor react command-not-found >/dev/null; sleep 0.2
+modcursor react command-not-found >/dev/null; sleep 0.2
 check "reaction reaches the daemon" [ "$(field state)" = hiss ]
 
 kill -KILL "$APP"; wait "$APP" 2>/dev/null
 check "killed daemon: cat is removed" wait_for 'visible false'
 check "killed daemon: pointer is restored" wait_for 'hidden false'
 
-catcursor --mute --replace-cursor "${MODEL_ARGS[@]}" >>"$OUT/daemon.log" 2>&1 &
+modcursor --mute --replace-cursor "${MODEL_ARGS[@]}" >>"$OUT/daemon.log" 2>&1 &
 APP=$!
-check "daemon reconnects" wait_for 'catcursor status && visible true'
-catcursor quit >/dev/null; wait "$APP"
+check "daemon reconnects" wait_for 'modcursor status && visible true'
+modcursor quit >/dev/null; wait "$APP"
 APP=
 check "quit removes the cat" wait_for 'visible false'
 check "quit restores the pointer" wait_for 'hidden false'
 
 check "no JavaScript errors from the extension" \
-  eval '! grep -E "JS ERROR|catcursor.*(failed|Error)" "$OUT/shell.log"'
+  eval '! grep -E "JS ERROR|modcursor.*(failed|Error)" "$OUT/shell.log"'
 if [ "$FAILS" -ne 0 ]; then
-  echo "--- shell log"; grep -iE -B2 -A8 'catcursor|JS ERROR' "$OUT/shell.log" | head -60
+  echo "--- shell log"; grep -iE -B2 -A8 'modcursor|JS ERROR' "$OUT/shell.log" | head -60
   echo "--- daemon log"; grep -v '^ALSA' "$OUT/daemon.log"
   echo "--- stale extension"; cat "$OUT/stale-extension.log"
 fi
